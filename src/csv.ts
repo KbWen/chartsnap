@@ -44,10 +44,10 @@ export function decodeUtf8(buffer: ArrayBuffer): { text: string; looksNonUtf8: b
 type NumberFormat = "us" | "eu";
 
 /** Digits and separators only; anything else can't tell us which convention is in use. */
-const NUMERIC_SHAPE = /^[+-]?\d[\d.,]*$/;
+const NUMERIC_SHAPE = /^[+-]?(?:\d[\d.,]*|\.\d+)$/;
 
 /** Digits, separators and scientific notation. */
-const VALID_NUM_RE = /^[+-]?\d[\d.,]*(?:e[+-]?\d+)?$/i;
+const VALID_NUM_RE = /^[+-]?(?:\d[\d.,]*|\.\d+)(?:e[+-]?\d+)?$/i;
 
 /** Single comma decimal before scientific-notation exponent (e.g. "1,5e6"). */
 const EU_SCI_RE = /^[+-]?\d+,\d+e[+-]?\d+$/i;
@@ -56,7 +56,7 @@ const EU_SCI_RE = /^[+-]?\d+,\d+e[+-]?\d+$/i;
 const GROUPED = /^[+-]?[1-9]\d{0,2}[.,]\d{3}$/;
 
 /** Standard missing/empty cell placeholders that should not disqualify numbers. */
-const NA_PLACEHOLDERS = new Set(["n/a", "na", "-", "—", "null", "none", "nan"]);
+const NA_PLACEHOLDERS = new Set(["n/a", "na", "-", "—", "\u2212", "null", "none", "nan"]);
 export function isMissingValue(s: string): boolean {
   const t = s.trim().toLowerCase();
   return t === "" || NA_PLACEHOLDERS.has(t);
@@ -98,8 +98,18 @@ export interface CleanedNumber {
  * the original string is preserved and no unit is assigned.
  */
 export function cleanNumberString(s: string): CleanedNumber {
-  let t = s.trim();
+  let t = s.trim().replace(/\u2212/g, "-");
   if (!t || isMissingValue(t)) return { cleaned: "" };
+
+  // Excel accounting zero with trailing currency/CJK unit (e.g. "- €", "— 元", "- EUR"):
+  // check before step 2 strips the leading "-".
+  if (/^[-—–]\s*\S/.test(t)) {
+    const rest = t.slice(1).trim();
+    const suf = UNIT_SUFFIX.exec(rest);
+    if (suf && suf[0].trim() === rest && rest !== "%") {
+      return { cleaned: "0", unit: rest.toUpperCase() };
+    }
+  }
 
   let isNegative = false;
   let hasOuterSign = false;
@@ -157,6 +167,17 @@ export function cleanNumberString(s: string): CleanedNumber {
   // Reject double signs (e.g. "--500", "+-500", "-+500", "(-500)")
   if (hasOuterSign && (t.startsWith("-") || t.startsWith("+"))) {
     return { cleaned: s };
+  }
+
+  // Excel accounting zero with currency prefix (e.g. "$ -", "NT$ -", "€ —", "¥ –").
+  if (
+    !hasOuterSign &&
+    prefixUnit &&
+    (!suffixUnit || CJK_MAGNITUDE_RE.test(suffixUnit)) &&
+    /^[-—–]$/.test(t)
+  ) {
+    const unit = suffixUnit ? `${prefixUnit}${suffixUnit}` : prefixUnit;
+    return { cleaned: "0", unit };
   }
 
   // TENTH-MAN GUARD:
@@ -722,9 +743,7 @@ export function parseCsv(text: string): ParsedCsv {
     !Number.isNaN(toNumber(c, "us")) || !Number.isNaN(toNumber(c, "eu"));
 
   let row1LooksLikeHeader = false;
-  if (rows[0].length === 1) {
-    row1LooksLikeHeader = true;
-  } else if (rows[1].every((c) => !isMissingValue(c))) {
+  if (rows[1].every((c) => !isMissingValue(c))) {
     const allNonNumeric = row1NonEmpty.every((c) => !isNumericCell(c));
     const isPivotYearHeader =
       rows[1].length >= 3 &&
@@ -743,11 +762,17 @@ export function parseCsv(text: string): ParsedCsv {
     rows.shift();
   }
 
-  const header = rows[0].map((h, i) => (h?.trim() ? h.trim() : `Column ${i + 1}`));
   let body = rows.slice(1);
 
-  // Normalise ragged rows to the header width.
-  const width = header.length;
+  // Normalise ragged rows to the widest non-empty width across header and body.
+  const width = body.reduce((m, r) => {
+    let last = r.length;
+    while (last > 0 && !(r[last - 1] ?? "").trim()) last--;
+    return Math.max(m, last);
+  }, rows[0].length);
+  const header = Array.from({ length: width }, (_, i) =>
+    rows[0][i]?.trim() ? rows[0][i].trim() : `Column ${i + 1}`
+  );
   body = body.map((r) => {
     const row = r.slice(0, width);
     while (row.length < width) row.push("");

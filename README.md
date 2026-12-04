@@ -82,7 +82,7 @@ Pick a size and download, or copy straight to your clipboard in one click. PNG a
 ## What it handles
 
 Messy real-world spreadsheet exports:
-- **Currencies, percentages, and accounting numbers**: `$`, `€`, `£`, `¥`, `NT$`, `HK$`, `S$`, `₩`, `₹`, and `%` are stripped cleanly so numbers parse as numbers, while units are preserved on the series label. Accounting negatives in parentheses like `(500)` parse as negative numbers (`-500`).
+- **Currencies, percentages, and accounting numbers**: `$`, `€`, `£`, `¥`, `NT$`, `HK$`, `S$`, `₩`, `₹`, and `%` are stripped cleanly so numbers parse as numbers, while units are preserved on the series label. Accounting negatives in parentheses like `(500)` parse as negative numbers (`-500`), Excel accounting zeros (`$ -`, `NT$ -`, `- €`) parse as `0`, Unicode minus (`−10`) and leading-dot decimals (`.312`, `$.99`) parse natively.
 - **CJK magnitude normalization**: columns mixing `億元`, `萬元`, `千元`, or `元` (and bare `億`/`萬`/`千`) are scaled to the column's dominant unit, so mixed magnitudes chart on an honest shared scale without 10,000× distortion.
 - **Excel title rows & summary footers**: a single-cell title row across row 1 is extracted as the chart's title rather than choking column detection. Trailing summary rows (`Total`, `合計`, `Grand Total`, `Average`) are excluded so totals never double-count the series or dwarf the data.
 - **Numbers**: quoted commas, US and European numbers (`1,234.56` and `1.234,56`, decided per column).
@@ -112,7 +112,7 @@ Accessible by design: the dropzone is a keyboard-interactive button, chart title
 
 Vite and vanilla TypeScript, [Chart.js](https://www.chartjs.org/) for drawing, [PapaParse](https://www.papaparse.com/) for the CSV, and [canvas2svg](https://github.com/gliffy/canvas2svg) for the vector export. No backend; it ships as static files to GitHub Pages. Zero analytics, zero cookies, zero third-party scripts.
 
-`npm test` runs 597 tests across 27 suites, covering column auto-detection, extrema-preserving min-max downsampling, horizontal bar label preservation, continuous numeric X-axes, time-axis synchronization, CJK magnitude scaling, responsive SVG serialization, CVD & WCAG contrast tripwires, negative controls, zero-trust prototype pollution defense, UTF-8 BOM sanitization, keyboard velocity, and multi-target PNG exports.
+`npm test` runs 612 tests across 28 suites, covering column auto-detection, extrema-preserving min-max downsampling, horizontal bar label preservation, continuous numeric X-axes, time-axis synchronization, CJK magnitude scaling, responsive SVG serialization, CVD & WCAG contrast tripwires, negative controls, zero-trust prototype pollution defense, UTF-8 BOM sanitization, keyboard velocity, and multi-target PNG exports.
 
 ## License
 

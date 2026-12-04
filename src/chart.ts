@@ -119,6 +119,43 @@ function num(n: number): number | null {
   return Number.isNaN(n) ? null : n;
 }
 
+const WIDE_CHAR_RE =
+  /[\u1100-\u115F\u2E80-\u303F\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFE30-\uFE6F\uFF01-\uFF60\uFFE0-\uFFE6]/;
+
+/** Visual column width of a label (East Asian wide/fullwidth chars count as 2). */
+function visualWidth(s: string): number {
+  let w = 0;
+  for (const ch of s) {
+    w += WIDE_CHAR_RE.test(ch) ? 2 : 1;
+  }
+  return w;
+}
+
+/**
+ * When a >12-row line chart hides markers (`pointRadius: 0`) with `spanGaps: false`,
+ * a single non-null point flanked by `null` gaps draws zero pixels. Give isolated
+ * points a visible dot while keeping connected points (and gap-free series) untouched.
+ */
+function linePointRadius(
+  ys: readonly (number | null)[],
+  showAll: boolean,
+  radius: number
+): number | number[] {
+  if (showAll) return radius;
+  let hasIsolated = false;
+  const radii = ys.map((y, idx) => {
+    if (y === null) return 0;
+    const prevNull = idx === 0 || ys[idx - 1] === null;
+    const nextNull = idx === ys.length - 1 || ys[idx + 1] === null;
+    if (prevNull && nextNull) {
+      hasIsolated = true;
+      return radius;
+    }
+    return 0;
+  });
+  return hasIsolated ? radii : 0;
+}
+
 /**
  * The single source of truth for every render target (preview, PNG, SVG).
  * Builds a Chart.js config from the parsed CSV + detected chart type.
@@ -321,7 +358,11 @@ export function buildConfig(
         backgroundColor: color,
         pointBackgroundColor: color,
         borderWidth: Math.max(2, px(2.25)),
-        pointRadius: showPoints ? px(3) : 0,
+        pointRadius: linePointRadius(
+          data.map((d) => d.y),
+          showPoints,
+          px(3)
+        ),
         pointHoverRadius: px(5),
         // Straight segments, not a spline: smoothing invents values between
         // real data points (indefensible on e.g. sparse monthly finance data).
@@ -353,7 +394,24 @@ export function buildConfig(
                 : detection.quarterAxis
                   ? ("quarter" as const)
                   : tickUnit(x.times);
-              return unit ? { time: { unit } } : {};
+              if (!unit) return {};
+              if (unit === "day") {
+                let firstYear: number | undefined;
+                let multiYear = false;
+                for (const t of x.times) {
+                  if (Number.isNaN(t)) continue;
+                  const y = new Date(t).getFullYear();
+                  if (firstYear === undefined) firstYear = y;
+                  else if (y !== firstYear) {
+                    multiYear = true;
+                    break;
+                  }
+                }
+                if (multiYear) {
+                  return { time: { unit, displayFormats: { day: "MMM d, yyyy" } } };
+                }
+              }
+              return { time: { unit } };
             })(),
             grid: { display: false },
             border: noBorder,
@@ -395,7 +453,11 @@ export function buildConfig(
         backgroundColor: color,
         pointBackgroundColor: color,
         borderWidth: Math.max(2, px(2.25)),
-        pointRadius: showPoints ? px(3) : 0,
+        pointRadius: linePointRadius(
+          data.map((d) => d.y),
+          showPoints,
+          px(3)
+        ),
         pointHoverRadius: px(5),
         tension: 0,
         borderCapStyle: "round",
@@ -446,20 +508,21 @@ export function buildConfig(
     for (let r = 0; r < parsed.rowCount; r++) rowIndices.push(r);
   }
   const labels = rowIndices.map((r) => xCol.raw[r]);
-  const maxLabelLen = labels.reduce((m, l) => Math.max(m, l.length), 0);
+  const maxLabelLen = labels.reduce((m, l) => Math.max(m, visualWidth(l)), 0);
 
   // ---- categorical line (line forced onto a category/index x, or no parseable dates) --
   if (detection.type === "line") {
     const lineDatasets: ChartDataset<"line">[] = detection.yColumns.map((yc, i) => {
       const color = palette[i % palette.length];
+      const ys = rowIndices.map((r) => num(yc.nums[r]));
       return {
         label: formatTitleWithUnit(yc.name, yc.unit),
-        data: rowIndices.map((r) => num(yc.nums[r])) as never,
+        data: ys as never,
         borderColor: color,
         backgroundColor: color,
         pointBackgroundColor: color,
         borderWidth: Math.max(2, px(2.25)),
-        pointRadius: labels.length <= 12 ? px(3) : 0,
+        pointRadius: linePointRadius(ys, labels.length <= 12, px(3)),
         pointHoverRadius: px(5),
         tension: 0,
         borderCapStyle: "round",

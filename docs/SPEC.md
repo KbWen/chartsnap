@@ -754,6 +754,21 @@ Fixes 8 empirically reproduced defects against existing SPEC invariants across d
 - [x] **Dropzone `dragleave` flicker fix (`src/a11y.ts`):** `bindDropzoneEvents` ignores `dragleave` transitions into child elements of `#drop` and consolidates drop handling into a single listener.
 - [x] **Must keep working:** All 576 existing tests pass (+21 new tests in `test/audit-fixes.test.ts`, 597 total across 27 suites); `npm run build` succeeds.
 
+## v1.15 — real-world numeric, CJK & sparse-chart fidelity (2026-12-04)
+
+Clears all 7 empirically verified backlog defects from the 2026-11-26 review (zero new dependencies, zero UI chrome changes):
+
+### Done criteria (v1.15)
+
+- [x] **Excel accounting zero (`$ -`, `NT$ -`, `€ -`, `- €`, `¥ —`) parses as `0` with unit preserved (`src/csv.ts`):** When a cell carries a currency prefix or non-`%` currency/CJK unit suffix with no outer sign and its remainder is a dash (`-`, `—`, `–`, `−`), `cleanNumberString` normalizes it to `"0"` while keeping its currency unit, so ≥20% zero rows never drop a financial column to `category`. Bare `-`/`—`/`−` without a currency symbol remains a missing value (`NaN`), and ticker guards (`$AAPL`, `$(AAPL)`) stay non-numeric.
+- [x] **Unicode minus sign `−` (`U+2212`) parses as negative numbers (`src/csv.ts`):** `cleanNumberString` normalizes `U+2212` to ASCII `-` (handling `−10`, `−5.5`, `−$20`, `$−20`, `1.5e−3`, `−.25`), and `isMissingValue` recognizes standalone `−`, without altering `−` inside raw category labels.
+- [x] **Leading-dot decimals (`.312`, `-.25`, `$.99`, `.5%`, `.5e-2`) parse as numbers (`src/csv.ts`):** `NUMERIC_SHAPE` and `VALID_NUM_RE` accept leading-dot decimals (`\.\d+`) while rejecting bare `"."`, `".."`, `"-."`, and `".1.2"`. `detectNumberStyle` classifies leading-dot decimals as `dotDecimal` (US style) rather than `GROUPED`.
+- [x] **CJK visual label width triggers horizontal bars (`src/chart.ts`):** Category label width counts East Asian wide/fullwidth characters as 2 visual columns (`visualWidth`) instead of UTF-16 `.length`, so 6–8 Chinese categories of 9–16 chars switch to horizontal bars (`indexAxis: "y"`) while short CJK labels (2–4 chars, ≤10 bars) and all ASCII inputs keep their existing layout.
+- [x] **Isolated non-null points stay visible on `>12`-row line charts (`src/chart.ts`):** Across all three line-chart branches (time axis, continuous numeric X, categorical line), when `rowCount > 12` and a non-null point is surrounded by `null` gaps (or at an endpoint adjacent to `null`), `pointRadius` emits a per-point array giving isolated points `px(3)` while keeping connected points at `0`. Charts with no isolated points keep scalar `pointRadius: 0` (byte-identical).
+- [x] **Multi-year daily/weekly time axes include the year (`src/chart.ts`):** When `tickUnit` selects `"day"` and valid timestamps span more than one calendar year, the time scale sets `displayFormats: { day: "MMM d, yyyy" }` so ticks never repeat ambiguous month-day labels across years. Single-year daily/weekly charts (including `docs/hero.png`) keep `"MMM d"` (byte-identical).
+- [x] **Ragged 1-column row 0 no longer eats data row 1 (`src/csv.ts`):** `rows[0].length === 1` uses the same `row1LooksLikeHeader` check as multi-column row 0, and ragged headers pad up to the widest non-empty body row as `Column N` — so `item\nApples,30\nPears,45` keeps both data rows (`["item", "Column 2"]`) while true single-line report titles (`Annual Sales Report 2025\nYear,Revenue\n...`) and pivot year headers keep extracting `extractedTitle`.
+- [x] **Must keep working:** All 597 existing tests pass (+15 new property tests in `test/v115.test.ts`, 612 total across 28 suites); `npm run build` succeeds; PNG/SVG determinism preserved for all existing samples, presets, and themes.
+
 ## Non-goals / Later / Not now
 
 - NO field/axis mapping or chart-type gallery UI (that is RAWGraphs' turf — we lose if we
@@ -765,16 +780,9 @@ Fixes 8 empirically reproduced defects against existing SPEC invariants across d
   ~~horizontal bars for long labels~~ (**shipped in v1.12**); aggregate (sum/count) categorical data instead of
   plotting/sampling raw rows; data labels on bars.
 
-### Backlog from 2026-11-26 empirical review (deferred — needs scope decision before speccing)
+### Backlog from 2026-11-26 empirical review (remaining)
 
-All items below were reproduced empirically on 2026-11-26 and deliberately deferred to backlog rather than bundled into v1.14.1:
-- **Excel accounting zero (`$ -`, `NT$ -`, `€ -`):** Remainder `"-"` fails `VALID_NUM_RE` and `isMissingValue`, so ≥20% zero rows drop the whole numeric column to `category`. Needs scope call: treat as `0` vs missing (`NaN`).
-- **Unicode minus sign `−` (`U+2212`):** Not converted to ASCII `-` by `NFKC`; negative numbers pasted from Wikipedia/Notion/Apple Numbers (`−10`, `−5.5`) fail numeric parsing.
-- **Leading-dot decimals (`.312`, `-.25`, `$.99`, `.5%`):** `VALID_NUM_RE` requires a leading `\d`, so omitting the leading zero drops the column to `category`.
-- **CJK visual label width for horizontal bars:** `maxLabelLen > 16` counts UTF-16 code units rather than visual width (~2× for CJK), so 8 Chinese categories of 10–16 chars stay vertical instead of switching to horizontal bars.
-- **Isolated non-null points on `>12`-row line charts:** With `pointRadius: 0` and `spanGaps: false`, a single non-null value surrounded by `N/A` gaps draws 0 pixels; needs per-point radius for isolated points.
-- **Multi-year daily/weekly axis labels:** `date-adapter.ts` formats `day` as `"MMM d"` with no year, making 2+ year daily/weekly charts show ambiguous repeated month-day ticks.
-- **Ragged 1-column row 0 title extraction:** `rows[0].length === 1` sets `row1LooksLikeHeader = true` unconditionally, so `item\nApples,30\nPears,45` promotes `Apples,30` to headers and drops row 1.
+- *(Shipped in v1.15)* Excel accounting zero, Unicode minus `U+2212`, leading-dot decimals, CJK visual label width for horizontal bars, isolated non-null point visibility on `>12`-row line charts, multi-year daily/weekly axis labels, and ragged 1-column row 0 title extraction.
 - *(Already tracked below)* Offline hanging-connection / captive-portal SW timeout race; devDependencies-only CVE upgrades (runtime `--omit=dev` has 0 vulnerabilities).
 
 ### Found by the 2026-07-16 review (12 reviewers: 6 expert lenses + 6 user personas; historical backlog — most items shipped in v1.5–v1.12 as noted below)
