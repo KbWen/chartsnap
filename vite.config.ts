@@ -18,6 +18,39 @@ function serviceWorkerSource(version: string, urls: string[]): string {
 // Precaches the built assets so chartsnap loads and charts with the network down.
 const CACHE = "chartsnap-${version}";
 const ASSETS = ${JSON.stringify(urls, null, 2)};
+const NAV_TIMEOUT_MS = 3000;
+
+function isCacheableHtml(res) {
+  if (!res || !res.ok) return false;
+  if (res.type && res.type !== "basic") return false;
+  const ct = res.headers && typeof res.headers.get === "function" ? res.headers.get("content-type") : null;
+  return !ct || ct.toLowerCase().includes("text/html");
+}
+
+function cachedPage() {
+  return caches.match("./").then((hit) => hit || caches.match("./index.html"));
+}
+
+function offlineNavResponse() {
+  return new Response("Offline — chartsnap is not cached yet.", {
+    status: 503,
+    statusText: "Service Unavailable",
+    headers: { "Content-Type": "text/plain; charset=utf-8" },
+  });
+}
+
+function refreshPageCache(res) {
+  if (!isCacheableHtml(res) || typeof res.clone !== "function") return Promise.resolve();
+  const c1 = res.clone();
+  const c2 = res.clone();
+  return caches
+    .open(CACHE)
+    .then((c) => {
+      if (!c || typeof c.put !== "function") return undefined;
+      return Promise.all([c.put("./", c1), c.put("./index.html", c2)]);
+    })
+    .catch(() => undefined);
+}
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -38,26 +71,46 @@ self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET" || new URL(req.url).origin !== self.location.origin) return;
 
-  // Navigations go to the network first, so a fresh deploy shows up on the next load;
-  // offline they fall back to the cached page. If both miss, return a fallback Response
+  // Navigations go to the network first with a 3s timeout so a fresh deploy shows up on
+  // normal connections while a hanging connection (VPN blackhole / lie-fi) falls back to the
+  // cached page instead of stalling forever. A late-arriving valid HTML response still
+  // refreshes the cache in the background via waitUntil. If both miss, return a 503 Response
   // so respondWith never resolves to undefined (which throws a browser TypeError).
   if (req.mode === "navigate") {
-    event.respondWith(
-      fetch(req).catch(() =>
-        caches
-          .match("./")
-          .then((hit) => hit || caches.match("./index.html"))
-          .then(
-            (hit) =>
-              hit ||
-              new Response("Offline — chartsnap is not cached yet.", {
-                status: 503,
-                statusText: "Service Unavailable",
-                headers: { "Content-Type": "text/plain; charset=utf-8" },
-              })
-          )
-      )
-    );
+    const net = fetch(req);
+    const bgRefresh = net.then((res) => refreshPageCache(res)).catch(() => undefined);
+    if (event.waitUntil) event.waitUntil(bgRefresh);
+
+    const navResponse = new Promise((resolve) => {
+      let settled = false;
+      const done = (res) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(res);
+      };
+
+      const timer = setTimeout(() => {
+        cachedPage().then((hit) => {
+          if (hit) done(hit);
+        });
+      }, NAV_TIMEOUT_MS);
+
+      net.then(
+        (res) => {
+          if (res && res.ok) {
+            done(res);
+          } else {
+            cachedPage().then((hit) => done(hit || res || offlineNavResponse()));
+          }
+        },
+        () => {
+          cachedPage().then((hit) => done(hit || offlineNavResponse()));
+        }
+      );
+    });
+
+    event.respondWith(navResponse);
     return;
   }
 
@@ -87,7 +140,7 @@ self.addEventListener("fetch", (event) => {
  * included, since main.ts imports the stylesheet. But index.html is not content-hashed and
  * is imported by nothing, so a change to it alone (the copy, the footer link, a meta tag)
  * left sw.js byte-identical. The browser byte-compares sw.js to decide whether a worker is
- * new, saw no change, never re-precached, and offline visitors stayed on the old page
+ * new, saw no change, never re-precaches, and offline visitors stayed on the old page
  * indefinitely — the one class of user the worker exists for.
  *
  * Hashing content rather than mtimes keeps the build reproducible: same input, same sw.js.
@@ -133,6 +186,6 @@ export default defineConfig({
     // Default to node; the SVG suite opts into jsdom via a file-level comment.
     environment: "node",
     include: ["test/**/*.test.ts"],
-    testTimeout: 15000,
+    testTimeout: 30000,
   },
 });

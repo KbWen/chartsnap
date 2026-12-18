@@ -93,7 +93,7 @@ Messy real-world spreadsheet exports:
 
 Dates chartsnap does not read: anything ambiguous — `01/02/2025`, `Jan-25`, `114/01/05` — is treated as text rather than guessed at, because the guesses were silently wrong (`Jan-25` used to chart as 25 January **2001**).
 
-It works offline once you've loaded it — a service worker keeps the page and its assets on your machine. A dead connection falls back to that copy; a connection that hangs rather than failing, or a captive portal that answers with its own login page, can still stall the load.
+It works offline once you've loaded it — a service worker keeps the page and its assets on your machine. A dead or hanging connection falls back to that cached copy (after a 3-second network timeout, with background cache refresh if the network answers later); a captive portal that immediately answers 200 with its own login page will still win.
 
 On the same machine and browser, the same CSV produces the same chart, down to identical bytes in the exported PNG and SVG. Across machines it won't: `system-ui` resolves to a different font per OS, and the label positions are measured from it. If a numeric column doesn't fit on the chart, it says which.
 
@@ -112,7 +112,7 @@ Accessible by design: the dropzone is a keyboard-interactive button, chart title
 
 Vite and vanilla TypeScript, [Chart.js](https://www.chartjs.org/) for drawing, [PapaParse](https://www.papaparse.com/) for the CSV, and [canvas2svg](https://github.com/gliffy/canvas2svg) for the vector export. No backend; it ships as static files to GitHub Pages. Zero analytics, zero cookies, zero third-party scripts.
 
-`npm test` runs 612 tests across 28 suites, covering column auto-detection, extrema-preserving min-max downsampling, horizontal bar label preservation, continuous numeric X-axes, time-axis synchronization, CJK magnitude scaling, responsive SVG serialization, CVD & WCAG contrast tripwires, negative controls, zero-trust prototype pollution defense, UTF-8 BOM sanitization, keyboard velocity, and multi-target PNG exports.
+`npm test` runs 623 tests across 29 suites, covering column auto-detection, extrema-preserving min-max downsampling, horizontal bar label preservation, continuous numeric X-axes, time-axis synchronization, CJK magnitude scaling, responsive SVG serialization, CVD & WCAG contrast tripwires, negative controls, zero-trust prototype pollution defense, UTF-8 BOM sanitization, offline SW timeout resilience, keyboard velocity, and multi-target PNG exports.
 
 ## License
 

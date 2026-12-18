@@ -389,6 +389,35 @@ const PARSEABLE: RegExp[] = [
   ),
 ];
 
+const MONTH_INDEX: Record<string, number> = {
+  jan: 0,
+  feb: 1,
+  mar: 2,
+  apr: 3,
+  may: 4,
+  jun: 5,
+  jul: 6,
+  aug: 7,
+  sep: 8,
+  oct: 9,
+  nov: 10,
+  dec: 11,
+};
+
+const NAMED_DMY = new RegExp(
+  `^(?:(?:${DAY_NAME}),?\\s+)?(\\d{1,2})\\s+(${MONTH_NAME})\\.?\\s+(\\d{4})(?:\\s|$)`,
+  "i"
+);
+const NAMED_MDY = new RegExp(
+  `^(?:(?:${DAY_NAME}),?\\s+)?(${MONTH_NAME})\\.?\\s+(\\d{1,2}),?\\s+(\\d{4})(?:\\s|$)`,
+  "i"
+);
+
+function isValidCalendarDate(year: number, monthIdx: number, day: number): boolean {
+  const d = new Date(year, monthIdx, day);
+  return d.getFullYear() === year && d.getMonth() === monthIdx && d.getDate() === day;
+}
+
 /**
  * A bare 4-digit number only means a year when the header says it does. Otherwise a
  * `count` column of 2000, 2010, 2020 turns into a time axis, and 1898 charts differently
@@ -443,15 +472,28 @@ function cleanTime(s: string, bareYearOk: boolean): number {
   if (/^-?\d+(\.\d+)?$/.test(t)) return NaN;
   // Everything else must look like something we recognise before Date.parse may guess at it.
   if (!PARSEABLE.some((re) => re.test(t))) return NaN;
-  // Reject impossible calendar dates (e.g. 2025/02/31, 2025-02-31T09:30:00Z) before V8 Date.parse rolls them over.
+  // Reject impossible calendar dates (e.g. 2025/02/31, 2025-02-31T09:30:00Z, Feb 31 2025, 31 Apr 2025)
+  // before V8 Date.parse silently rolls them over into the next month.
   const ymd = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:$|[T ])/i.exec(t);
   if (ymd) {
-    const year = Number(ymd[1]);
-    const month = Number(ymd[2]) - 1;
-    const day = Number(ymd[3]);
-    const d = new Date(year, month, day);
-    if (d.getFullYear() !== year || d.getMonth() !== month || d.getDate() !== day) {
+    if (!isValidCalendarDate(Number(ymd[1]), Number(ymd[2]) - 1, Number(ymd[3]))) {
       return NaN;
+    }
+  } else {
+    const dmy = NAMED_DMY.exec(t);
+    if (dmy) {
+      const mIdx = MONTH_INDEX[dmy[2].slice(0, 3).toLowerCase()];
+      if (mIdx === undefined || !isValidCalendarDate(Number(dmy[3]), mIdx, Number(dmy[1]))) {
+        return NaN;
+      }
+    } else {
+      const mdy = NAMED_MDY.exec(t);
+      if (mdy) {
+        const mIdx = MONTH_INDEX[mdy[1].slice(0, 3).toLowerCase()];
+        if (mIdx === undefined || !isValidCalendarDate(Number(mdy[3]), mIdx, Number(mdy[2]))) {
+          return NaN;
+        }
+      }
     }
   }
   const ms = Date.parse(t);
@@ -739,16 +781,26 @@ export function parseCsv(text: string): ParsedCsv {
   const row0FirstCell = (rows[0][0] ?? "").trim();
   const row1NonEmpty = rows[1].filter((c) => c.trim() !== "");
 
+  // Check rows[1] across the effective non-empty width of rows[1..] so trailing blank Excel
+  // columns don't disqualify a real header row, while active-width blanks still guard against
+  // partially-blank headers like "item,\nApples,N/A".
+  const activeWidth = rows.slice(1).reduce((m, r) => {
+    let last = r.length;
+    while (last > 0 && !(r[last - 1] ?? "").trim()) last--;
+    return Math.max(m, last);
+  }, 0);
+  const row1Active = rows[1].slice(0, activeWidth);
+
   const isNumericCell = (c: string) =>
     !Number.isNaN(toNumber(c, "us")) || !Number.isNaN(toNumber(c, "eu"));
 
   let row1LooksLikeHeader = false;
-  if (rows[1].every((c) => !isMissingValue(c))) {
-    const allNonNumeric = row1NonEmpty.every((c) => !isNumericCell(c));
+  if (row1Active.length >= 2 && row1Active.every((c) => !isMissingValue(c))) {
+    const allNonNumeric = row1Active.every((c) => !isNumericCell(c));
     const isPivotYearHeader =
-      rows[1].length >= 3 &&
-      !isNumericCell(rows[1][0]) &&
-      rows[1].slice(1).every((c) => /^(?:19|20)\d{2}$/.test(c.trim()));
+      row1Active.length >= 3 &&
+      !isNumericCell(row1Active[0]) &&
+      row1Active.slice(1).every((c) => /^(?:19|20)\d{2}$/.test(c.trim()));
     row1LooksLikeHeader = allNonNumeric || isPivotYearHeader;
   }
   if (

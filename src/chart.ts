@@ -341,15 +341,14 @@ export function buildConfig(
   // ---- line (time axis) --------------------------------------------------
   if (detection.type === "line" && detection.timeAxis) {
     const x = detection.xColumn;
-    const showPoints = parsed.rowCount <= 12;
+    const validIndices: number[] = [];
+    for (let r = 0; r < parsed.rowCount; r++) {
+      if (!Number.isNaN(x.times[r])) validIndices.push(r);
+    }
+    validIndices.sort((a, b) => x.times[a] - x.times[b]);
+    const showPoints = validIndices.length <= 12;
     const datasets: ChartDataset<"line">[] = detection.yColumns.map((yc, i) => {
-      const data: { x: number; y: number | null }[] = [];
-      for (let r = 0; r < parsed.rowCount; r++) {
-        const t = x.times[r];
-        if (Number.isNaN(t)) continue;
-        data.push({ x: t, y: num(yc.nums[r]) });
-      }
-      data.sort((a, b) => a.x - b.x);
+      const data = validIndices.map((r) => ({ x: x.times[r], y: num(yc.nums[r]) }));
       const color = palette[i % palette.length];
       return {
         label: formatTitleWithUnit(yc.name, yc.unit),

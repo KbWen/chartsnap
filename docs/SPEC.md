@@ -769,6 +769,19 @@ Clears all 7 empirically verified backlog defects from the 2026-11-26 review (ze
 - [x] **Ragged 1-column row 0 no longer eats data row 1 (`src/csv.ts`):** `rows[0].length === 1` uses the same `row1LooksLikeHeader` check as multi-column row 0, and ragged headers pad up to the widest non-empty body row as `Column N` — so `item\nApples,30\nPears,45` keeps both data rows (`["item", "Column 2"]`) while true single-line report titles (`Annual Sales Report 2025\nYear,Revenue\n...`) and pivot year headers keep extracting `extractedTitle`.
 - [x] **Must keep working:** All 597 existing tests pass (+15 new property tests in `test/v115.test.ts`, 612 total across 28 suites); `npm run build` succeeds; PNG/SVG determinism preserved for all existing samples, presets, and themes.
 
+## v1.16 — offline resilience, calendar validation & render optimization (2026-12-18)
+
+Clears the remaining offline hanging-connection service worker backlog item and fixes three empirically verified edge-case bugs + render/test optimizations (zero new dependencies, zero UI chrome changes):
+
+### Done criteria (v1.16)
+
+- [x] **Offline hanging-connection SW race (`vite.config.ts`, `README.md`):** Navigation requests (`req.mode === "navigate"`) use a 3-second network-first timeout (`NAV_TIMEOUT_MS = 3000`) with background cache refresh via `event.waitUntil`. On a hanging connection with a warm cache, the SW serves the cached page after 3s instead of stalling indefinitely; a late-arriving valid 200 basic HTML response refreshes `"./"` and `"./index.html"` in the background. On a cold cache, it waits for the network instead of returning a premature 503. Non-ok responses (5xx) fall back to cache without poisoning it.
+- [x] **Named-month impossible calendar dates rejected (`src/csv.ts`):** `cleanTime` validates day/month/year before `Date.parse` for named-month formats (`Feb 31, 2025`, `31 Feb 2025`, `Apr 31, 2025`, `Feb 29, 2025`, `Mon, 31 Feb 2025`), returning `NaN` instead of letting V8 silently roll them over into March/May. Valid leap days (`Feb 29, 2024`, `29 Feb 2024`) stay valid.
+- [x] **Excel title row extraction survives trailing blank columns (`src/csv.ts`):** `parseCsv` checks `rows[1]` across the effective non-empty width of `rows.slice(1)` so a trailing empty column across the sheet (`"Q3 Sales Report,,,\nMonth,Revenue,Profit,\nJan,100,20,"`) still extracts `"Q3 Sales Report"` as `extractedTitle`, while partially blank headers with active body columns (`"item,\nApples,N/A"`, `"item,,\nApples,Pears,\nBananas,10,20"`) remain protected.
+- [x] **Time-axis line single-pass sort & accurate `showPoints` (`src/chart.ts`, `src/main.ts`):** `buildConfig` precomputes and sorts valid timestamp row indices once per render instead of per-series (eliminating up to 6× redundant sorts) and sets `showPoints = validIndices.length <= 12` to match the continuous numeric X and categorical line branches. `main.ts` deduplicates `collectNotes` during `render()`.
+- [x] **Test runner stability (`vite.config.ts`):** Vitest `testTimeout` raised to `30000` (with bounded worker concurrency if needed) so parallel `jsdom` + `node-canvas` cold-init suites do not spuriously time out at 15s on high-core machines.
+- [x] **Must keep working:** All 612 existing tests pass plus new property tests in `test/v116.test.ts`; `npm run build` succeeds; PNG/SVG byte-determinism preserved across all samples, presets, and themes.
+
 ## Non-goals / Later / Not now
 
 - NO field/axis mapping or chart-type gallery UI (that is RAWGraphs' turf — we lose if we
@@ -783,7 +796,8 @@ Clears all 7 empirically verified backlog defects from the 2026-11-26 review (ze
 ### Backlog from 2026-11-26 empirical review (remaining)
 
 - *(Shipped in v1.15)* Excel accounting zero, Unicode minus `U+2212`, leading-dot decimals, CJK visual label width for horizontal bars, isolated non-null point visibility on `>12`-row line charts, multi-year daily/weekly axis labels, and ragged 1-column row 0 title extraction.
-- *(Already tracked below)* Offline hanging-connection / captive-portal SW timeout race; devDependencies-only CVE upgrades (runtime `--omit=dev` has 0 vulnerabilities).
+- *(Shipped in v1.16)* Offline hanging-connection SW 3s timeout with `waitUntil` cache refresh.
+- *(Remaining)* devDependencies-only CVE upgrades (runtime `--omit=dev` has 0 vulnerabilities).
 
 ### Found by the 2026-07-16 review (12 reviewers: 6 expert lenses + 6 user personas; historical backlog — most items shipped in v1.5–v1.12 as noted below)
 

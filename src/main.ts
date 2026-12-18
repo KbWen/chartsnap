@@ -153,8 +153,10 @@ function syncToggle(parsed: ParsedCsv, activeType: ChartType): void {
 }
 
 /** Parse warnings, plus any numeric column or mixed-unit warning for this chart type. */
-function showNotes(parsed: ParsedCsv, detection: Detection): void {
-  notesEl.textContent = collectNotes(parsed, detection).join("\n");
+function showNotes(parsed: ParsedCsv, detection: Detection): string[] {
+  const notes = collectNotes(parsed, detection);
+  notesEl.textContent = notes.join("\n");
+  return notes;
 }
 
 function render(
@@ -170,11 +172,11 @@ function render(
 
   syncSampleChips(opts.sampleKey);
   infoEl.textContent = detection.reason;
-  showNotes(parsed, detection);
+  const notes = showNotes(parsed, detection);
   resultEl.hidden = false;
 
   if (!opts.silent) {
-    if (collectNotes(parsed, detection).length === 0) {
+    if (notes.length === 0) {
       announceSrStatus(`Rendered ${detection.type} chart: ${title}.`);
     } else {
       clearStatus();
