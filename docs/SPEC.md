@@ -784,139 +784,31 @@ Clears the remaining offline hanging-connection service worker backlog item and 
 
 ## Non-goals / Later / Not now
 
+### Hard non-goals
 - NO field/axis mapping or chart-type gallery UI (that is RAWGraphs' turf — we lose if we
-  compete there). The single line/bar/scatter override above is an escape hatch, NOT field
+  compete there). The single line/bar/scatter override is an escape hatch, NOT field
   configuration; zero-config stays the default.
-- No dashboards, no multi-chart, no data storage, no accounts, no analytics, no AI
-- Later: ~~color/theme presets~~ (**shipped in v1.9**), .xlsx input, editable chart title/labels
-- Later (surfaced by the review — see DECISIONS): sort categorical bars by value +
-  ~~horizontal bars for long labels~~ (**shipped in v1.12**); aggregate (sum/count) categorical data instead of
-  plotting/sampling raw rows; data labels on bars.
+- No dashboards, no multi-chart, no data storage, no accounts, no analytics, no AI, no error bars.
 
-### Backlog from 2026-11-26 empirical review (remaining)
+### Active Backlog — Maintenance / Infra
+- **devDependencies-only CVE upgrades:** runtime `--omit=dev` has 0 vulnerabilities; evaluate major/minor dev tool upgrades (Vite / Vitest / jsdom) when ready.
+- **CONTRIBUTING.md layout:** surface "works out of the box on Windows/macOS" above the Linux `apt-get` block for `node-canvas`.
+- **Architecture caveat (not a bug):** `sw.js` uses `skipWaiting()` + `clients.claim()`, which is safe only while the bundle stays a single JS chunk; revisit if dynamic `import()` is ever introduced.
 
-- *(Shipped in v1.15)* Excel accounting zero, Unicode minus `U+2212`, leading-dot decimals, CJK visual label width for horizontal bars, isolated non-null point visibility on `>12`-row line charts, multi-year daily/weekly axis labels, and ragged 1-column row 0 title extraction.
-- *(Shipped in v1.16)* Offline hanging-connection SW 3s timeout with `waitUntil` cache refresh.
-- *(Remaining)* devDependencies-only CVE upgrades (runtime `--omit=dev` has 0 vulnerabilities).
+### Active Backlog — Later (needs scope decision before speccing)
+- **Sort categorical bars by value:** only when X is nominal text (preserving calendar/ordinal order).
+- **Aggregate repeated categories:** sum/count repeated category rows instead of plotting/sampling raw rows.
+- **Data labels on bars:** direct value labels on bar exports.
+- **Editable chart title / axis labels:** lightweight inline editing without turning into a chart builder.
+- **`.xlsx` input:** client-side Excel workbook ingestion (requires vetting a lean zero-network dependency).
+- **Transposed / wide P&L detection:** warn when a wide accounting table is sideways instead of only reporting the 6-series cap.
+- **Ambiguous dates & ROC years (`Jan-25`, `114/01/05`, `01/02/2025`, `民國年`):** needs a dedicated parser plus a both-readings note mechanism (currently charted safely as text to avoid silent wrong dates).
+- **True B&W print differentiation:** requires `canvas2svg` `<pattern>` hatched fills (dashes fail in both SVG and legend); README currently documents the color/CVD-only scope honestly (Door 2).
 
-### Found by the 2026-07-16 review (12 reviewers: 6 expert lenses + 6 user personas; historical backlog — most items shipped in v1.5–v1.12 as noted below)
-
-Everything the round found that v1.4 does **not** take. Recorded so none of it is lost.
-All were reproduced by an executed run, not by reading.
-
-**v1.5 — accessibility** (**shipped across v1.5–v1.12**: contrast in v1.8, DOM title + `#sr-table` + live regions + `<button>` dropzone in v1.6, `prefers-reduced-motion` in v1.7, `withBusy` focus in v1.11, silent-render SR status in v1.12):
-- `--faint` #948d7c is 3.0:1 on paper / 3.3:1 on card — fails AA for the small text it is
-  used on, including the drop-zone's "click to browse" (the *only* usable hint on touch).
-  `--muted` measures 5.2:1 and is fine.
-- The chart has no text alternative. Sharper than the usual "canvas needs a label": the
-  **title exists only as canvas pixels** — derived from the filename, never written to the
-  DOM — so a screen-reader user emails a chart titled "Q3 sales FINAL (2)" never knowing.
-- A successful render is silent: focus never moves, `#notes` is not a live region, and
-  `#status` is populated *while* `hidden` then unhidden, which frequently never announces.
-  A failed export can therefore be completely silent.
-- The dropzone is a `<section>` acting as a button → announced as a *region*, i.e. scenery;
-  Enter works only by accident and Space is eaten by browse mode.
-- `prefers-reduced-motion` is honored nowhere. `withBusy` disables the focused button before
-  setting "Rendering…", which blurs it, so that text is unannounceable by construction.
-
-**v1.6 — chart quality, mobile, landing** (**shipped across v1.5–v1.12**: CVD palette in v1.5.2/v1.9, thousands separators + CJK SVG fonts + NFKC in v1.7, mobile `@media` + `navigator.share` + Stories + CSP `connect-src 'none'` in v1.5, horizontal bars + shared multi-series unit + live sample on load in v1.12):
-- Palette: series 3 `#6b7f92` and 4 `#a86a5f` are the **same gray** (BT.601 luma 123.2 vs
-  123.3) — indistinguishable in B&W print; series 3–6 sit within 11 levels. Only 1–2 survive
-  grayscale, and only `borderColor` varies, so there is no redundant encoding. Add a
-  `borderDash` ramp. Ochre `#cf8636` is ~2.9:1 on the export background (<3:1).
-- Numeric axes have no thousands separator (`1000000`), the biggest readability tax on the
-  finance charts that are the core use case.
-- Long/many category labels rotate 55° instead of switching to horizontal bars.
-- The y-axis title is suppressed exactly when multi-series, so a multi-series revenue chart
-  has no unit anywhere.
-- Sort categorical bars by value **when x is nominal text** (the guard that answers the
-  2026-07-06 objection: months must keep their order). Reverses that decision under a guard.
-- The SVG declares no CJK-capable font family, so a Chinese chart opened in Figma loses the
-  labels that carry the meaning. **Landmine:** a native name like `微軟正黑體` makes SVG
-  export throw — canvas2svg's family regex `([-,"\sa-z]+?)` accepts no CJK codepoints. Use
-  ASCII names only (`Microsoft JhengHei`, `PingFang TC`, `Noto Sans CJK TC`).
-- Mobile: no `@media` block exists at all; no `navigator.share`, so on iOS the PNG lands in
-  Files and Instagram (which reads only the Photo Library) is a dead end; no Stories
-  1080×1920 preset; preview axis labels compute to 3–5 CSS px at 390px; the A4 export canvas
-  is never released (`canvas.width = 0` in the `finally` frees it); the paste textarea at
-  13.6px triggers iOS focus-zoom; in WhatsApp's WKWebView the download is a silent no-op.
-- Landing: the page opens on an empty dropzone, hiding the one moat (the output looks
-  designed by default). Auto-render a sample on load; lift paste out of `<details>`; re-aim
-  the copy at privacy-for-data-you-*won't*-upload (the current "post it" framing nullifies
-  the wedge); ship a `connect-src 'none'` CSP meta — tested against the real build: zero
-  violations, PNG+SVG still export, and every exfil vector blocked. Full-width digits
-  (`１２３`) need NFKC normalization.
-
-**Needs a scope decision before it can be specced** (note: continuous numeric X on forced `line` and trailing `Total` exclusion **shipped in v1.12**; year header boundary **shipped in v1.11**; currency/percent + units **shipped in v1.10–v1.12**; SW cache fallback + `papaparse` pinning **shipped in v1.5.2/v1.7/v1.12**):
-<!-- historical items below -->
-- **A numeric column can never be the x axis** (`detect.ts` picks `dates[0] ?? categories[0]
-  ?? indexColumn`). Forcing a line onto `dose,response` puts dose on the *row index*: 0.5 µM
-  and 10 µM steps drawn the same width (verified in the exported SVG — all gaps 654 px), and
-  a saturating curve reads as accelerating. The chart states the opposite of the data.
-- **Excel reality**: a merged title row above the header is taken as the header; a `Total`
-  row becomes the tallest bar (or silently vanishes, or flips the chart type, depending on
-  row count); a wide/transposed P&L — the normal accounting layout — renders confidently
-  backwards, with the six-series note blaming column count rather than saying "your file is
-  sideways".
-- Aggregating repeated categories (already in Later); error bars (probably a hard non-goal).
-
-**Cut from v1.4 by the 2026-07-16 stress test** (kept here with the reason, so nobody re-proposes
-them from scratch):
-- **Reading `Jan-25` / `114/01/05` / `01/02/2025` correctly** (rather than v1.4's "reject them to
-  category"). Needs a real parser plus a both-readings note mechanism mirroring `numberWarning`,
-  and — unlike the v1.1 date *adapter*, which was differential-tested against date-fns while it
-  was still installed — there is **no oracle**, because diverging from `Date.parse` is the point.
-  That adapter still shipped a DST bug the first differential sweep missed. Bare ROC years
-  (`民國年,營收` with `112,113,114`) belong here too: they render a scatter today.
-- **The `年` / `year` header fix.** Must close both scripts (`last_year_revenue` breaks exactly as
-  `去年營收` does), and must not break `年份(西元)`, `年度別`, `會計年度 2025`, `年_2025` — a
-  `$`-anchor does. Candidate policy, unverified and not to be shipped unchecked: "`年` must not be
-  followed by another CJK character." Residual false positives in every proposal seen so far:
-  bare `去年`, `每年`, `last year` — harmless unless the values are 4-digit and in 1900–2099.
-- **Currency/percent → numbers** (`45%` → **45**, decided by the user; not 0.45, not the year
-  2045). v1.4 only stops these hijacking the time axis. Parsing them must inherit v1.2's
-  per-column doctrine, close the symbol list (`$`, `NT$`, `£`, `€`, `¥`, `%`, `元`, leading *and*
-  trailing — zh-TW writes `1,234元` as a suffix), and carry the stripped unit into the series
-  label. Note the coupling: the y-axis title is suppressed exactly when multi-series, so stripping
-  `%` off the value leaves the unit nowhere on the figure — that defect is a **blocker** for this
-  item, not a v1.6 nice-to-have.
-- **The offline network race.** 3s is right (it is Workbox's own default), but a raw
-  `Promise.race` is worse than today: the losing fetch is never aborted *and* its fresh response
-  is discarded, so the next load is stale too — Workbox instead lets the lost race refresh the
-  cache. Combined with the `sw.js` version bug below, it would pin slow-tail users to an old build
-  permanently, with no recovery path. Fix the version derivation first; then race with a
-  `waitUntil` cache refresh.
-
-**Infrastructure debt:**
-- `event.respondWith(caches.match("./").then(hit => hit || caches.match("./index.html")))`
-  (`vite.config.ts:44`) resolves to **`undefined`** when neither is cached — `caches.match`
-  resolves undefined on a miss, it does not reject — and `respondWith(undefined)` is a TypeError,
-  i.e. a hard network error with no fall-through. Live today, not introduced by any proposal.
-- An `index.html`-only change never reaches offline users: `sw.js`'s cache version derives
-  from the JS hash alone, so the SW is byte-identical and never re-precaches. (A CSS-only
-  change *is* safe — `main.ts` imports the CSS, rotating the JS hash. Undocumented and
-  load-bearing.) This bites the moment the CSP meta above ships.
-- `skipWaiting()` + `clients.claim()` is safe only because there is exactly one JS chunk;
-  the first dynamic `import()` turns it into mid-session 404s.
-- `papaparse` floats on `^5.4.1` (installed: 5.5.4) while chart.js and canvas2svg are pinned
-  exactly — and papaparse is the dependency that touches user data first.
-- CONTRIBUTING is accurate about node-canvas but buries the lede: the scary `apt-get` block
-  is visually dominant over the "on Windows/macOS it just works" sentence above it.
-
-### Found by the 2026-07-10 audit (all pre-existing; ranked by how badly they mislead)
-
-1. ~~EU thousands-dot (`3.850`) parses as `3.85` — off by 1000x, silently.~~
-   **Fixed in v1.2**: the convention is detected per column, and a column nothing can
-   settle renders with a note naming both readings.
-2. ~~`2025-01-01` parsed as UTC midnight but drawn on a local-time axis, so anyone west
-   of UTC sees "Dec 31".~~ **Fixed in v1.2**: bare calendar dates are local midnight.
-3. ~~A 7th numeric column is discarded with no note.~~ **Fixed in v1.3.**
-4. ~~The offline claim has nothing behind it — no service worker.~~ **Fixed in v1.3.**
-5. ~~SVG export is not byte-reproducible (random `clipPath` ids).~~ **Fixed in v1.3.**
-6. ~~A blank header row is eaten, promoting the first data row to the header.~~ **Fixed in v1.3.**
-7. ~~The bare-year heuristic is a footgun: a `count` column of `2000, 2010, 2020` becomes a
-   time axis.~~ **Fixed in v1.3** — a bare year now needs a temporal-looking header.
-8. ~~A raw C0 control char makes the exported SVG unopenable.~~ **Fixed in v1.3.**
+### Resolved Historical Backlogs (archived — full text in git history)
+- **2026-07-10 audit (8/8 resolved in v1.2–v1.3):** EU thousands-dot ambiguity, local-midnight bare dates, dropped-series note, offline service worker, byte-reproducible SVG `clipPath` IDs, blank header survival, `year`-header guard, XML-illegal C0 scrubbing.
+- **2026-07-16 review (resolved across v1.5–v1.16):** WCAG AA UI contrast & `:focus-visible`, DOM title + `#sr-table` + permanent live regions + `<button>` dropzone + `prefers-reduced-motion` + `withBusy` focus, CVD-safe palettes & WCAG 1.4.11 >=3:1 rounding safety, thousands separators & `en-US` locale, CJK SVG font stack, NFKC full-width digits, mobile `@media` + `navigator.share` + IG Story + Slide 16:9 + Copy PNG, `connect-src 'none'` CSP, horizontal bars & CJK visual width, continuous numeric X-axis on forced `line`, Excel title row & trailing `Total` footer peeling, currency/percent/CJK magnitude units, content-hashed SW cache + 503 fallback + 3s hanging-connection timeout race, exact `papaparse` pinning.
+- **2026-11-26 empirical review (7/7 resolved in v1.15):** Excel accounting zero, Unicode minus `U+2212`, leading-dot decimals, CJK visual width, isolated point visibility on `>12`-row lines, multi-year day labels, ragged 1-column row 0 guard.
 
 ## Tech shape
 
