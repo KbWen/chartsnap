@@ -6,7 +6,7 @@ import { buildConfig } from "../src/chart";
 import { parseCsv } from "../src/csv";
 import { detectChart } from "../src/detect";
 import { exportGif, exportGifBytes, gifDimensions, PRESETS, renderSvgString } from "../src/export";
-import { lzwEncode } from "../src/gif";
+import { lzwEncode, springEase } from "../src/gif";
 import {
   ACCENTS,
   getTheme,
@@ -247,7 +247,16 @@ describe("v1.19 — obsidian dark theme, accent swatches, peak highlight & anima
     });
   });
 
-  describe("3. GIF LZW encoder lossless round-trip (including 12-bit dictionary clear/reset)", () => {
+  describe("3. GIF LZW encoder lossless round-trip & damped spring physics", () => {
+    it("springEase starts at 0, overshoots physically (>1.0) mid-curve, and settles strictly on 1.0", () => {
+      expect(springEase(0)).toBe(0);
+      expect(springEase(1)).toBe(1);
+      const samples = Array.from({ length: 100 }, (_, i) => springEase(i / 100, 0.68, 10.5));
+      const peak = Math.max(...samples);
+      expect(peak).toBeGreaterThan(1.03);
+      expect(peak).toBeLessThan(1.12);
+    });
+
     it("round-trips high-entropy pixel streams past 4096 LZW codes with 100% pixel fidelity", () => {
       // Deterministic pseudo-random stream > 12,000 bytes forces multiple 4096-entry dictionary resets
       const src = new Uint8Array(12_000);

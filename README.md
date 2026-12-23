@@ -73,7 +73,7 @@ Every theme palette is mathematically verified:
 
 ### Export presets
 
-Pick a size and download, or copy straight to your clipboard in one click. PNG, animated GIF, and SVG — all free, no watermark, saved with descriptive slugified filenames based on your chart title or source file. SVG exports declare responsive `viewBox` coordinates for lossless scaling in Figma, Keynote, Illustrator, and responsive web layouts; animated GIF exports encode smooth ease-out reveal animations (line sweep, staggered bar wave, scatter reveal + 1.8s hold) natively in the browser with zero backend.
+Pick a size and download, or copy straight to your clipboard in one click. PNG, animated GIF, and SVG — all free, no watermark, saved with descriptive slugified filenames based on your chart title or source file. SVG exports declare responsive `viewBox` coordinates for lossless scaling in Figma, Keynote, Illustrator, and responsive web layouts; animated GIF exports encode silky 50 fps spring-physics animations (kinetic line tracer dot + halo, staggered elastic bar wave, spring scatter float-in + 2.0s hold) natively in the browser with zero backend.
 
 - **Slide 16:9** — 1920 × 1080 (presentations, Keynote, PowerPoint, Google Slides)
 - **Twitter card** — 1200 × 675

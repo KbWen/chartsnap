@@ -28,6 +28,17 @@ function hexToRgb(hex: string): [number, number, number] | null {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
+function mixHex(fg: string, bg: string, alpha: number): string | null {
+  const a = hexToRgb(fg);
+  const b = hexToRgb(bg);
+  if (!a || !b) return null;
+  const ch = (x: number, y: number) =>
+    Math.max(0, Math.min(255, Math.round(x * alpha + y * (1 - alpha))))
+      .toString(16)
+      .padStart(2, "0");
+  return `#${ch(a[0], b[0])}${ch(a[1], b[1])}${ch(a[2], b[2])}`;
+}
+
 /** Build a 256-color Global Color Table seeded with exact theme colors + weighted 5-bit centroids. */
 function buildColorTable(
   rgba: Uint8ClampedArray,
@@ -376,8 +387,22 @@ export function gifDimensions(preset: ExportPreset): { width: number; height: nu
 
 const easeInOutCubic = (t: number): number =>
   t < 0.5 ? 4 * t * t * t : 1 - ((-2 * t + 2) ** 3) / 2;
-const easeOutCubic = (t: number): number => 1 - (1 - t) ** 3;
 const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
+
+/**
+ * Closed-form underdamped harmonic spring response (m·x'' + c·x' + k·(x - 1) = 0)
+ * normalized so springEase(0) === 0 and springEase(1) === 1 exactly, with natural
+ * physical impulse, subtle overshoot (~4–8%), and elastic settle.
+ */
+export function springEase(t: number, zeta = 0.7, omega = 10.5): number {
+  if (t <= 0) return 0;
+  if (t >= 1) return 1;
+  const wd = omega * Math.sqrt(1 - zeta * zeta);
+  const ratio = zeta / Math.sqrt(1 - zeta * zeta);
+  const raw = (u: number) =>
+    1 - Math.exp(-zeta * omega * u) * (Math.cos(wd * u) + ratio * Math.sin(wd * u));
+  return raw(t) / raw(1);
+}
 
 function gifConfig(
   parsed: ParsedCsv,
@@ -425,12 +450,16 @@ export function exportGifBytes(
 ): Uint8Array {
   const activeTheme = theme ?? getTheme();
   const { width, height } = gifDimensions(preset);
+  const haloHexes = activeTheme.palette
+    .map((c) => mixHex(c, activeTheme.bg, 0.26))
+    .filter((c): c is string => Boolean(c));
   const pinnedColors = [
     activeTheme.bg,
     activeTheme.ink,
     activeTheme.muted,
     activeTheme.grid,
     ...activeTheme.palette,
+    ...haloHexes,
     "#8c867a",
     "#6b665e",
   ];
@@ -507,22 +536,86 @@ export function exportGifBytes(
         const baseRgba = baseCanvas.getContext("2d")!.getImageData(0, 0, width, height).data;
         frames.push({ pixels: quantizeFrame(baseRgba, palette, lookup), delayCs: START_DELAY_CS });
 
-        const pad = 12;
+        // Extract exact plotted pixel trajectories per series so a live kinetic tracer dot
+        // can ride right along the tip of each curve as it draws across the plot area.
+        const seriesPaths: { color: string; pts: { x: number; y: number }[] }[] = [];
+        for (let s = 0; s < finalChart.data.datasets.length; s++) {
+          const meta = finalChart.getDatasetMeta(s);
+          const color = String(
+            (finalChart.data.datasets[s] as { borderColor?: string }).borderColor ??
+              activeTheme.palette[s % activeTheme.palette.length]
+          );
+          const pts: { x: number; y: number }[] = [];
+          for (const el of meta.data) {
+            const pt = el as unknown as { x?: number; y?: number; skip?: boolean };
+            if (!pt.skip && typeof pt.x === "number" && typeof pt.y === "number" && Number.isFinite(pt.x) && Number.isFinite(pt.y)) {
+              pts.push({ x: pt.x, y: pt.y });
+            }
+          }
+          pts.sort((a, b) => a.x - b.x);
+          if (pts.length >= 2) seriesPaths.push({ color, pts });
+        }
+
+        const pad = 14;
         const clipLeft = Math.max(0, area.left - pad);
         const clipTop = Math.max(0, area.top - pad);
-        const clipFullW = area.right - area.left + pad * 2;
         const clipH = area.bottom - area.top + pad * 2;
+        const spanX = Math.max(1, area.right - area.left);
+        const dotR = Math.max(4, Math.round(width * 0.0055));
+        const haloR = Math.max(9, Math.round(width * 0.013));
 
         for (let f = 1; f < ANIM_FRAMES; f++) {
           const p = easeInOutCubic(f / ANIM_FRAMES);
+          const headX = area.left + spanX * p;
+
           workCtx.clearRect(0, 0, width, height);
           workCtx.drawImage(baseCanvas, 0, 0);
           workCtx.save();
           workCtx.beginPath();
-          workCtx.rect(clipLeft, clipTop, clipFullW * p, clipH);
+          workCtx.rect(clipLeft, clipTop, Math.max(0, headX - clipLeft), clipH);
           workCtx.clip();
           workCtx.drawImage(finalCanvas, 0, 0);
           workCtx.restore();
+
+          // Kinetic pen-tip bead + soft halo riding the interpolated head of each series curve.
+          const tipEnv = clamp01(p * 10) * clamp01((1 - p) * 7);
+          if (tipEnv > 0.02) {
+            for (const sp of seriesPaths) {
+              const pts = sp.pts;
+              if (headX < pts[0].x || headX > pts[pts.length - 1].x) continue;
+              let headY: number | null = null;
+              for (let k = 0; k < pts.length - 1; k++) {
+                const a = pts[k];
+                const b = pts[k + 1];
+                if (headX >= a.x && headX <= b.x) {
+                  const seg = b.x - a.x;
+                  headY = seg > 0 ? a.y + ((headX - a.x) / seg) * (b.y - a.y) : a.y;
+                  break;
+                }
+              }
+              if (headY === null) continue;
+
+              workCtx.save();
+              // Soft halo ring
+              workCtx.globalAlpha = 0.26 * tipEnv;
+              workCtx.fillStyle = sp.color;
+              workCtx.beginPath();
+              workCtx.arc(headX, headY, haloR * (0.75 + 0.25 * tipEnv), 0, Math.PI * 2);
+              workCtx.fill();
+
+              // Crisp leading bead with background halo border for contrast on crossings
+              workCtx.globalAlpha = tipEnv;
+              workCtx.fillStyle = sp.color;
+              workCtx.strokeStyle = activeTheme.bg;
+              workCtx.lineWidth = 2;
+              workCtx.beginPath();
+              workCtx.arc(headX, headY, dotR * (0.7 + 0.3 * tipEnv), 0, Math.PI * 2);
+              workCtx.fill();
+              workCtx.stroke();
+              workCtx.restore();
+            }
+          }
+
           const rgba = workCtx.getImageData(0, 0, width, height).data;
           frames.push({ pixels: quantizeFrame(rgba, palette, lookup), delayCs: FRAME_DELAY_CS });
         }
@@ -556,6 +649,12 @@ export function exportGifBytes(
 
       const origSeries = animCfg.data.datasets.map((ds) => [...(ds.data as (number | null)[])]);
       const barCount = Math.max(1, origSeries[0]?.length ?? 1);
+      const valMin = typeof valScale?.min === "number" ? valScale.min : -Infinity;
+      const valMax = typeof valScale?.max === "number" ? valScale.max : Infinity;
+      const peakVal =
+        highlightPeak && origSeries.length === 1
+          ? Math.max(...origSeries[0].filter((x): x is number => x !== null))
+          : null;
       animChart = new Chart(workCanvas, animCfg);
 
       for (let f = 0; f < ANIM_FRAMES; f++) {
@@ -570,9 +669,14 @@ export function exportGifBytes(
             } else if (f === 0) {
               dsData[i] = 0;
             } else {
-              const delay = barCount > 1 ? (i / (barCount - 1)) * 0.24 : 0;
+              const isPeak = peakVal !== null && v === peakVal;
+              const baseDelay = barCount > 1 ? (i / (barCount - 1)) * 0.28 : 0;
+              const delay = isPeak ? Math.min(0.36, baseDelay + 0.05) : baseDelay;
               const local = clamp01((t - delay) / (1 - delay));
-              dsData[i] = v * easeInOutCubic(local);
+              // Underdamped harmonic spring: snappy launch + subtle physical overshoot + elastic settle.
+              const spring = isPeak ? springEase(local, 0.62, 11.2) : springEase(local, 0.7, 10.5);
+              const rawVal = v * spring;
+              dsData[i] = Math.min(valMax, Math.max(valMin, rawVal));
             }
           }
         }
@@ -617,7 +721,7 @@ export function exportGifBytes(
         yScale && typeof yScale.max === "number" && typeof yScale.min === "number"
           ? yScale.max - yScale.min
           : 0;
-      const yLift = ySpan * 0.045;
+      const yLift = ySpan * 0.06;
 
       for (let f = 0; f < ANIM_FRAMES; f++) {
         const t = f / ANIM_FRAMES;
@@ -631,8 +735,9 @@ export function exportGifBytes(
           } else {
             const delay = ptCount > 1 ? (i / (ptCount - 1)) * 0.42 : 0;
             const local = clamp01((t - delay) / (1 - delay));
-            const eased = easeOutCubic(local);
-            radii.push(baseRadius * eased);
+            // Tactile spring pop on both vertical rise and bead radius (1.07x pop -> 1.0x settle).
+            const eased = springEase(local, 0.62, 11.5);
+            radii.push(Math.max(0, baseRadius * eased));
             pts.push({ x: orig.x, y: orig.y - yLift * (1 - eased) });
           }
         }
