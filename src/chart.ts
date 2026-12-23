@@ -135,10 +135,15 @@ function visualWidth(s: string): number {
 
 /**
  * Wrap a long title or category label into lines within `maxVisualCols` (East Asian wide
- * characters count as 2). Returns the original string unchanged when it already fits,
- * preserving byte-identical output for short/normal labels.
+ * characters count as 2), optionally capping to `maxLines` with an ellipsis so extreme
+ * paragraph-length inputs cannot crush the chart plot area. Returns the original string
+ * unchanged when it already fits, preserving byte-identical output for short/normal labels.
  */
-export function wrapLabel(text: string, maxVisualCols: number): string | string[] {
+export function wrapLabel(
+  text: string,
+  maxVisualCols: number,
+  maxLines?: number
+): string | string[] {
   const trimmed = text.trim();
   if (!trimmed || visualWidth(trimmed) <= maxVisualCols) return text;
   const limit = Math.max(8, maxVisualCols);
@@ -180,6 +185,17 @@ export function wrapLabel(text: string, maxVisualCols: number): string | string[
     pushToken(tok);
   }
   if (current) lines.push(current);
+
+  if (maxLines && lines.length > maxLines) {
+    const kept = lines.slice(0, maxLines);
+    let last = kept[maxLines - 1].trimEnd();
+    while (last.length > 1 && visualWidth(last) + 1 > limit) {
+      last = last.slice(0, -1).trimEnd();
+    }
+    kept[maxLines - 1] = `${last}…`;
+    return kept;
+  }
+
   return lines.length > 1 ? lines : text;
 }
 
@@ -262,7 +278,7 @@ export function buildConfig(
   const multiSeries = detection.yColumns.length > 1 && detection.type !== "scatter";
   const maxTitleCols = Math.max(20, Math.floor((width - px(48)) / (font.title * 0.52)));
   const rawTitle = opts.title ?? "";
-  const titleText = rawTitle.trim() ? wrapLabel(rawTitle, maxTitleCols) : "";
+  const titleText = rawTitle.trim() ? wrapLabel(rawTitle, maxTitleCols, 3) : "";
 
   const plugins = {
     title: {
@@ -715,7 +731,7 @@ export function buildConfig(
               callback(this: { getLabelForValue(v: number): string }, value: number | string) {
                 const raw =
                   typeof value === "number" ? this.getLabelForValue(value) : String(value);
-                return visualWidth(raw) > 42 ? wrapLabel(raw, 36) : raw;
+                return visualWidth(raw) > 42 ? wrapLabel(raw, 36, 3) : raw;
               },
             }),
           },

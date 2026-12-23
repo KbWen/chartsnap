@@ -141,6 +141,9 @@ export function buildSrSummary(
 ): string {
   const datasets = config.data?.datasets ?? [];
   const seriesNames = datasets.map((d) => d.label ?? "").filter(Boolean);
+  const cleanTitle = title.trim();
+  const lead = (sentence: string) =>
+    cleanTitle ? `${cleanTitle}: ${sentence}` : sentence[0].toUpperCase() + sentence.slice(1);
 
   if (detection.type === "scatter") {
     const ptCount = datasets[0]?.data?.length ?? 0;
@@ -150,27 +153,27 @@ export function buildSrSummary(
     const yc = detection.yColumns[1]
       ? formatTitleWithUnit(detection.yColumns[1].name, detection.yColumns[1].unit)
       : "Y";
-    return `${title}: scatter plot with ${ptCount} points comparing ${yc} against ${xc}.`;
+    return lead(`scatter plot with ${ptCount} points comparing ${yc} against ${xc}.`);
   }
 
   if (detection.type === "line" && detection.timeAxis) {
     const ptCount = datasets[0]?.data?.length ?? 0;
     const seriesDesc =
       seriesNames.length > 0 ? ` across ${seriesNames.length} series (${seriesNames.join(", ")})` : "";
-    return `${title}: line chart with ${ptCount} time points${seriesDesc}.`;
+    return lead(`line chart with ${ptCount} time points${seriesDesc}.`);
   }
 
   if (detection.type === "line" && detection.xColumn.type === "number") {
     const ptCount = datasets[0]?.data?.length ?? 0;
     const seriesDesc =
       seriesNames.length > 0 ? ` across ${seriesNames.length} series (${seriesNames.join(", ")})` : "";
-    return `${title}: line chart with ${ptCount} points${seriesDesc}.`;
+    return lead(`line chart with ${ptCount} points${seriesDesc}.`);
   }
 
   const categoryCount = config.data?.labels?.length ?? 0;
   const seriesDesc =
     seriesNames.length > 0 ? ` across ${seriesNames.length} series (${seriesNames.join(", ")})` : "";
-  return `${title}: ${detection.type} chart with ${categoryCount} categories${seriesDesc}.`;
+  return lead(`${detection.type} chart with ${categoryCount} categories${seriesDesc}.`);
 }
 
 export function populateSrTable(

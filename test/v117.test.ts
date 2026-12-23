@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { collectNotes, populateSrTable } from "../src/a11y";
+import { buildSrSummary, collectNotes, populateSrTable } from "../src/a11y";
 import { buildConfig, wrapLabel } from "../src/chart";
 import { cleanNumberString, detectBinaryFile, parseCsv } from "../src/csv";
 import { detectChart } from "../src/detect";
@@ -365,6 +365,80 @@ describe("v1.17 — holistic craft, data & UX polish, backlog & CVE cleanup", ()
       const viteConfig = readFileSync(resolve(__dirname, "../vite.config.ts"), "utf-8");
       expect(viteConfig).toContain("devCspRelax");
       expect(viteConfig).toContain('apply: "serve"');
+    });
+  });
+
+  describe("8. v1.17.1 multi-persona stress-test fixes", () => {
+    it("preserves CJK magnitude normalization when Excel accounting zeros (NT$ -) appear in the same column", () => {
+      const csv = [
+        "2025上半年財務報表,,,",
+        "月份,營收,成本,",
+        "2025年1月,NT$ 120萬元,NT$ 80萬元,",
+        "2025年2月,NT$ 0.8億元,NT$ 5000萬元,",
+        "2025年3月,NT$ -,NT$ 40萬元,",
+        "合計：,NT$ 8120萬元,NT$ 5120萬元,",
+        "平均：,NT$ 2706萬元,NT$ 1706萬元,",
+      ].join("\n");
+      const parsed = parseCsv(csv);
+      const detection = detectChart(parsed);
+      expect(parsed.extractedTitle).toBe("2025上半年財務報表");
+      expect(parsed.rowCount).toBe(3);
+      expect(detection.type).toBe("line");
+      expect(detection.timeAxis).toBe(true);
+
+      // Revenue normalizes 0.8億元 -> 8000 (NT$萬元) and keeps NT$ - as 0 without breaking unit scale
+      const revCol = parsed.columns[1];
+      expect(revCol.unit).toBe("NT$萬元");
+      expect(revCol.nums).toEqual([120, 8000, 0]);
+
+      // Shared NT$萬元 unit across 營收 and 成本 -> no false mixed-unit warning
+      const notes = collectNotes(parsed, detection);
+      expect(notes.some((n) => /normalized to NT\$萬元/i.test(n))).toBe(true);
+      expect(notes.some((n) => /read at face value/i.test(n))).toBe(false);
+      expect(notes.some((n) => /Multi-series chart contains mixed units/i.test(n))).toBe(false);
+
+      // Uniform CJK magnitude + accounting zero (no mixing) emits zero unit warnings
+      const uniformWithZero = parseCsv("月份,營收\n2025年1月,NT$ 120萬元\n2025年2月,NT$ -\n2025年3月,NT$ 80萬元");
+      expect(uniformWithZero.columns[1].unit).toBe("NT$萬元");
+      expect(uniformWithZero.columns[1].nums).toEqual([120, 0, 80]);
+      expect(uniformWithZero.notes).toEqual([]);
+    });
+
+    it("formats empty-title screen reader summaries cleanly without a leading colon", () => {
+      const parsed = parseCsv(sampleBar);
+      const detBar = detectChart(parsed);
+      const cfgBar = buildConfig(parsed, detBar, { title: "", width: 1200, height: 675 });
+      const summary = buildSrSummary("", detBar, cfgBar);
+      expect(summary.startsWith(":")).toBe(false);
+      expect(summary).toMatch(/^Bar chart with 6 categories/);
+
+      const parsedLine = parseCsv("d,v\n2025-01-01,10\n2025-02-01,20");
+      const detLine = detectChart(parsedLine);
+      const cfgLine = buildConfig(parsedLine, detLine, { title: "   ", width: 1200, height: 675 });
+      expect(buildSrSummary("   ", detLine, cfgLine)).toMatch(/^Line chart with 2 time points/);
+    });
+
+    it("caps paragraph-length titles and URL labels at 3 lines with ellipsis so the plot area survives", () => {
+      const essay =
+        "A very long executive dashboard summary title that keeps going on and on and on across multiple lines to verify whether Chart.js collapses the plot area or clips when someone pastes an entire paragraph into the inline title box";
+      const wrapped = wrapLabel(essay, 40, 3);
+      expect(Array.isArray(wrapped)).toBe(true);
+      expect((wrapped as string[]).length).toBe(3);
+      expect((wrapped as string[])[2].endsWith("…")).toBe(true);
+
+      const parsed = parseCsv(sampleBar);
+      const svg = renderSvgString(parsed, detectChart(parsed), essay, PRESETS[0]);
+      const doc = parseSvgDoc(svg);
+      const ellipsisNode = [...doc.querySelectorAll("text")].find((el) =>
+        el.textContent?.includes("…")
+      );
+      expect(ellipsisNode).toBeDefined();
+    });
+
+    it("flags ROC CJK dates (114年1月) with an unread-date note instead of falling to text silently", () => {
+      const roc = parseCsv("日期,銷售\n114年1月,100\n114年2月,120\n114年3月,140");
+      expect(roc.columns[0].type).toBe("category");
+      expect(roc.notes.some((n) => /114年1月/.test(n) && /YYYY-MM-DD/.test(n))).toBe(true);
     });
   });
 });

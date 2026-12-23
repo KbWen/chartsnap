@@ -115,7 +115,7 @@ Accessible by design: the dropzone is a keyboard-interactive button, chart title
 
 Vite and vanilla TypeScript, [Chart.js](https://www.chartjs.org/) for drawing, [PapaParse](https://www.papaparse.com/) for the CSV, and [canvas2svg](https://github.com/gliffy/canvas2svg) for the vector export. No backend; it ships as static files to GitHub Pages. Zero analytics, zero cookies, zero third-party scripts.
 
-`npm test` runs 639 tests across 30 suites, covering column auto-detection, extrema-preserving min-max downsampling, horizontal bar label preservation, continuous numeric X-axes, time-axis synchronization, CJK dates & magnitude scaling, space/apostrophe thousands parsing, multi-line title/label wrapping, bar sorting, inline title editing, binary file drop guards, responsive SVG serialization, CVD & WCAG contrast tripwires, negative controls, zero-trust prototype pollution defense, UTF-8 BOM sanitization, offline SW timeout resilience, keyboard velocity, and multi-target PNG exports.
+`npm test` runs 643 tests across 30 suites, covering column auto-detection, extrema-preserving min-max downsampling, horizontal bar label preservation, continuous numeric X-axes, time-axis synchronization, CJK dates & magnitude scaling, space/apostrophe thousands parsing, multi-line title/label wrapping, bar sorting, inline title editing, binary file drop guards, responsive SVG serialization, CVD & WCAG contrast tripwires, negative controls, zero-trust prototype pollution defense, UTF-8 BOM sanitization, offline SW timeout resilience, keyboard velocity, and multi-target PNG exports.
 
 ## License
 

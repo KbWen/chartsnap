@@ -628,33 +628,81 @@ function classify(
 
   let unit = style.unit;
   let normalizedUnit: string | undefined;
-  if (style.mixedUnits && style.mixedUnits.length > 1 && style.unit) {
-    const parsedMags = style.mixedUnits.map((u) => ({ u, info: parseCjkMagnitudeUnit(u) }));
-    const targetInfo = parseCjkMagnitudeUnit(style.unit);
+  let effectiveMixedUnits = style.mixedUnits;
+  if (style.mixedUnits && style.mixedUnits.length > 1) {
+    // Choose dominant CJK magnitude unit among non-zero cells (accounting zeros like "NT$ -"
+    // carry only the currency prefix and represent 0 in any magnitude of the same currency).
+    const magUnitCounts = new Map<string, number>();
+    for (let idx = 0; idx < nums.length; idx++) {
+      const u = cellClean[idx].unit;
+      if (!u || Number.isNaN(nums[idx])) continue;
+      if (parseCjkMagnitudeUnit(u)) {
+        magUnitCounts.set(u, (magUnitCounts.get(u) ?? 0) + 1);
+      }
+    }
+    let dominantMagUnit: string | undefined;
+    let maxMagCount = 0;
+    for (const [u, count] of magUnitCounts) {
+      if (count > maxMagCount) {
+        maxMagCount = count;
+        dominantMagUnit = u;
+      }
+    }
+    const targetUnit =
+      (style.unit && parseCjkMagnitudeUnit(style.unit) ? style.unit : undefined) ??
+      dominantMagUnit;
+    const targetInfo = targetUnit ? parseCjkMagnitudeUnit(targetUnit) : null;
+
+    // Units that appear strictly on zero cells with the exact same currency prefix (e.g. "NT$ -")
+    // are commensurable with any CJK magnitude of that currency.
+    const nonZeroUnits = new Set<string>();
+    for (let idx = 0; idx < nums.length; idx++) {
+      const u = cellClean[idx].unit;
+      if (u && !Number.isNaN(nums[idx]) && nums[idx] !== 0) nonZeroUnits.add(u);
+    }
+    const isZeroOnlySamePrefix = (u: string): boolean =>
+      targetInfo !== null &&
+      targetInfo.prefix !== "" &&
+      u.trim().toUpperCase() === targetInfo.prefix &&
+      !nonZeroUnits.has(u);
+
+    const activeUnits = style.mixedUnits.filter((u) => !isZeroOnlySamePrefix(u));
+    const parsedMags = activeUnits.map((u) => ({ u, info: parseCjkMagnitudeUnit(u) }));
     const samePrefix =
       targetInfo !== null &&
+      parsedMags.length > 0 &&
       parsedMags.every((p) => p.info !== null && p.info.prefix === targetInfo.prefix);
     const hasAmbiguousUnitlessNonZero = nums.some(
       (n, idx) => !Number.isNaN(n) && n !== 0 && !cellClean[idx].unit
     );
-    if (samePrefix && targetInfo && !hasAmbiguousUnitlessNonZero) {
-      nums = nums.map((n, idx) => {
-        if (Number.isNaN(n) || n === 0) return n;
-        const cellUnit = cellClean[idx].unit;
-        const cellInfo = cellUnit ? parseCjkMagnitudeUnit(cellUnit) : null;
-        if (!cellInfo) return n;
-        const scaled = (n * cellInfo.factor) / targetInfo.factor;
-        return Number(scaled.toPrecision(12));
-      });
-      normalizedUnit = style.unit;
+    if (samePrefix && targetInfo && targetUnit && !hasAmbiguousUnitlessNonZero) {
+      if (activeUnits.length > 1) {
+        nums = nums.map((n, idx) => {
+          if (Number.isNaN(n) || n === 0) return n;
+          const cellUnit = cellClean[idx].unit;
+          const cellInfo = cellUnit ? parseCjkMagnitudeUnit(cellUnit) : null;
+          if (!cellInfo) return n;
+          const scaled = (n * cellInfo.factor) / targetInfo.factor;
+          return Number(scaled.toPrecision(12));
+        });
+        normalizedUnit = targetUnit;
+        effectiveMixedUnits = activeUnits;
+      } else {
+        // Only one magnitude unit plus zero-only currency-prefix cells (e.g. "NT$ 50萬元" + "NT$ -"):
+        // treat cleanly as uniform unit without a spurious mixed-unit note.
+        effectiveMixedUnits = undefined;
+      }
+      unit = targetUnit;
     } else {
       // Incommensurable mixed units (e.g. "$100" and "€80"): keep face value and clear unit
       // so the exported axis never falsely attributes every bar/point to one currency.
       unit = undefined;
     }
   }
+  const effectiveStyle =
+    effectiveMixedUnits === style.mixedUnits ? style : { ...style, mixedUnits: effectiveMixedUnits };
 
-  const base = { nums, times, style, bareYears, quarterAxis, unit, normalizedUnit };
+  const base = { nums, times, style: effectiveStyle, bareYears, quarterAxis, unit, normalizedUnit };
   if (nonEmpty === 0) return { type: "empty", ...base };
 
   const numHits = nums.filter((n) => !Number.isNaN(n)).length;
@@ -800,6 +848,7 @@ const LOOKS_DATE_LIKE = new RegExp(
   `(?:\\d+\\s*[/.\\-]\\s*\\d+\\s*[/.\\-]\\s*\\d+)|(?:\\b(?:${MONTH_NAME})\\b.*\\d)|(?:\\d.*\\b(?:${MONTH_NAME})\\b)`,
   "i"
 );
+const ROC_CJK_DATE = /^(?:民國)?\s*[1-9]\d{1,2}年\s*\d{1,2}月(?:\s*\d{1,2}日)?$/;
 
 /**
  * A column of things that look like dates but that chartsnap won't guess at.
@@ -813,11 +862,13 @@ const LOOKS_DATE_LIKE = new RegExp(
 function unreadDateNote(column: string, raw: string[]): string | null {
   const cells = raw.map((c) => c.trim()).filter((c) => !isMissingValue(c));
   if (cells.length === 0) return null;
-  // Cells a lenient parser would have taken and we deliberately would not.
-  // Pre-check LOOKS_DATE_LIKE so V8's Date.parse("Store 1") = 2001-01-01 never false-flags
-  // ordinary category labels ("Store 1", "Item 2", "Week 4").
+  // Cells a lenient parser would have taken (or ROC CJK dates like "114年1月") and we
+  // deliberately would not guess at. Pre-check LOOKS_DATE_LIKE so V8's Date.parse("Store 1")
+  // = 2001-01-01 never false-flags ordinary category labels ("Store 1", "Item 2", "Week 4").
   const refused = cells.filter(
-    (c) => LOOKS_DATE_LIKE.test(c) && !Number.isNaN(Date.parse(c)) && Number.isNaN(cleanTime(c, false))
+    (c) =>
+      (ROC_CJK_DATE.test(c) || (LOOKS_DATE_LIKE.test(c) && !Number.isNaN(Date.parse(c)))) &&
+      Number.isNaN(cleanTime(c, false))
   );
   if (refused.length / cells.length < TYPE_THRESHOLD) return null;
   return `“${column}” looks like dates in a format that could be read more than one way (e.g. “${refused[0]}”), so it's charted as plain text rather than guessed at. Re-save it as YYYY-MM-DD for a time axis.`;
