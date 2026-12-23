@@ -52,17 +52,22 @@
         type="button"
         id="drop"
         class="dropzone"
-        aria-label="Choose a CSV file, drop one in, or paste a CSV anywhere on the page"
+        aria-label="Choose a CSV, Excel, JSON, or Markdown file, drop one in, or paste anywhere on the page"
       >
         <span class="drop-inner">
           <!-- Lead with the action that works on every device. "Drop a CSV here" was the
                headline, and drag-and-drop does not exist on a phone — so the loudest thing
                on the page was an instruction half the visitors cannot follow. -->
-          <span class="drop-title">Choose a CSV</span>
-          <span class="drop-sub">or drop one in, or paste a CSV anywhere on the page</span>
+          <span class="drop-title">Choose a file</span>
+          <span class="drop-sub">CSV, TSV, Excel (.xlsx), JSON, or Markdown — drop one in or paste anywhere</span>
         </span>
       </button>
-      <input id="file" type="file" accept=".csv,text/csv,text/plain,.tsv,text/tab-separated-values" hidden />
+      <input
+        id="file"
+        type="file"
+        accept=".csv,.tsv,.txt,.xlsx,.json,.jsonl,.md,text/csv,text/tab-separated-values,text/plain,application/json,text/markdown,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        hidden
+      />
 
       <div class="samples">
         <span class="samples-label">no CSV handy?</span>
@@ -72,14 +77,14 @@
       </div>
 
       <details id="paste-details" class="paste">
-        <summary>Paste CSV text instead</summary>
+        <summary>Paste CSV, TSV, Markdown table, or JSON instead</summary>
         <textarea
           id="paste-area"
           rows="6"
           placeholder="name,value&#10;Apples,30&#10;Pears,45&#10;Cherries,18"
         ></textarea>
         <div class="paste-actions">
-          <button id="paste-render" type="button" class="btn">Render pasted CSV</button>
+          <button id="paste-render" type="button" class="btn">Render pasted data</button>
           <span class="paste-hint">Ctrl / ⌘ + Enter</span>
         </div>
       </details>

@@ -16,9 +16,11 @@ describe("v1.13 — Input fidelity, keyboard velocity, dimension defense & socia
       const fileInput = doc.getElementById("file") as HTMLInputElement;
       expect(fileInput).not.toBeNull();
       const accept = fileInput.getAttribute("accept") ?? "";
+      expect(accept).toContain(".csv");
+      expect(accept).toContain("text/csv");
+      expect(accept).toContain("text/plain");
       expect(accept).toContain(".tsv");
       expect(accept).toContain("text/tab-separated-values");
-      expect(accept).toBe(".csv,text/csv,text/plain,.tsv,text/tab-separated-values");
     });
 
     it("includes complete Open Graph meta tags", () => {

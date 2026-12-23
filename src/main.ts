@@ -11,7 +11,15 @@ import {
   slugifyTitle,
   withBusy,
 } from "./a11y";
-import { CsvError, decodeUtf8, detectBinaryFile, parseCsv, scrub } from "./csv";
+import {
+  CsvError,
+  decodeFileBytes,
+  decodeUtf8,
+  detectBinaryFile,
+  parseCsv,
+  parseRows,
+  scrub,
+} from "./csv";
 import { DetectError, detectChart, feasibleTypes } from "./detect";
 import {
   copyPngToClipboard,
@@ -22,6 +30,8 @@ import {
   renderSvgString,
   shareFile,
 } from "./export";
+import { extractHtmlTable } from "./ingest";
+import { isZipBuffer, parseXlsxBuffer, XlsxError } from "./xlsx";
 import type { BarSortMode, ChartTheme, ChartType, Detection, ExportPreset, ParsedCsv } from "./types";
 // Bundled sample CSVs, inlined at build time (?raw) so "try a sample" needs no network.
 import sampleLine from "../samples/monthly-sales.csv?raw";
@@ -372,12 +382,33 @@ function handleFile(file: File): void {
   reader.onload = () => {
     if (reqId !== fileLoadSeq) return;
     const buf = reader.result as ArrayBuffer;
+    const base = scrub(file.name.replace(/\.[^.]+$/, ""));
+
+    // Native client-side Excel (.xlsx) workbook ingestion (ZIP container).
+    if (isZipBuffer(buf)) {
+      void parseXlsxBuffer(buf)
+        .then((xlsx) => {
+          if (reqId !== fileLoadSeq) return;
+          const parsed = parseRows(xlsx.rows, { notes: xlsx.notes });
+          render(parsed, base);
+        })
+        .catch((err: unknown) => {
+          if (reqId !== fileLoadSeq) return;
+          if (err instanceof XlsxError || err instanceof CsvError || err instanceof DetectError) {
+            resetErrorState(err.message);
+          } else {
+            resetErrorState(`Couldn't read that Excel file: ${(err as Error).message}`);
+          }
+        });
+      return;
+    }
+
     const binaryError = detectBinaryFile(buf);
     if (binaryError) {
       resetErrorState(binaryError);
       return;
     }
-    const { text, looksNonUtf8 } = decodeUtf8(buf);
+    const { text, looksNonUtf8 } = decodeFileBytes(buf);
     // Chart it either way, and say what happened. Refusing was the most destructive thing this
     // tool did, and it did it to files that ARE UTF-8: the detector cannot tell two stray
     // CP1252 bytes in a 5,000-row export from a Big5 header, so a smart-quote pair — and quotes
@@ -385,7 +416,6 @@ function handleFile(file: File): void {
     // wasn't, with no override. As a note the asymmetry inverts: a false positive costs one
     // ignorable line, and a true positive still gets the message. Mojibake is self-announcing
     // anyway — “���,�禬” on an axis is not a chart anyone posts by mistake.
-    const base = scrub(file.name.replace(/\.[^.]+$/, ""));
     handleText(text, base, looksNonUtf8 ? [UNDECODABLE_NOTE] : [], { keepFileSeq: true });
   };
   reader.onerror = () => {
@@ -433,19 +463,33 @@ document.addEventListener("paste", (e) => {
   ) {
     return;
   }
-  const text = e.clipboardData?.getData("text");
+  const text = e.clipboardData?.getData("text/plain") || e.clipboardData?.getData("text");
   if (isTabularPaste(text)) {
-    let parsed: ParsedCsv;
-    let detection: Detection;
     try {
-      parsed = parseCsv(text!);
-      detection = detectChart(parsed);
-    } catch {
+      const parsed = parseCsv(text!);
+      const detection = detectChart(parsed);
+      e.preventDefault();
+      fileLoadSeq++;
+      render(parsed, undefined, { preDetected: detection });
       return;
+    } catch {
+      // Fall through to HTML table fallback below.
     }
-    e.preventDefault();
-    fileLoadSeq++;
-    render(parsed, undefined, { preDetected: detection });
+  }
+  const html = e.clipboardData?.getData("text/html");
+  if (html) {
+    const htmlTable = extractHtmlTable(html);
+    if (htmlTable) {
+      try {
+        const parsed = parseRows(htmlTable.rows, { extractedTitle: htmlTable.extractedTitle });
+        const detection = detectChart(parsed);
+        e.preventDefault();
+        fileLoadSeq++;
+        render(parsed, undefined, { preDetected: detection });
+      } catch {
+        return;
+      }
+    }
   }
 });
 

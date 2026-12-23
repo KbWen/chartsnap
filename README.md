@@ -2,7 +2,7 @@
 
 Turn a CSV into a chart you can post, without uploading it anywhere.
 
-Drop a file, chartsnap guesses a chart from your columns, and you download a PNG or SVG
+Drop a CSV, Excel (`.xlsx`), TSV, JSON, or Markdown table — chartsnap guesses a chart from your columns, and you download a PNG or SVG
 sized for slides, social media, or an A4 page — or copy the PNG straight to your clipboard.
 It all runs in the browser, so your data never touches a server.
 
@@ -89,8 +89,10 @@ Messy real-world spreadsheet exports:
 - **Excel title rows & summary footers**: a single-cell title row across row 1 is extracted as the chart's title rather than choking column detection. Trailing summary rows (`Total`, `合計`, `Grand Total`, `Average`) are excluded so totals never double-count the series or dwarf the data.
 - **Numbers**: quoted commas, US and European numbers (`1,234.56` and `1.234,56`, decided per column), plus space/NBSP (`1 234,50`) and Swiss apostrophe (`1'234.50`) thousands grouping.
 - **Dates**: `2025-01-05`, `2025.01.05` (year-first dot dates), `2025-01`, `2025/01`, `2025/01/05`, CJK dates (`2025年1月`, `2025年1月5日`), quarters (`2025-Q1`, `2025 Q1`, `Q1 2025`), `2025-01-01T09:30:00Z` (and with an offset), `2025-01-01 09:30`, `March 2025`, `5 January 2025`, `Jan 5, 2025`, and 4-digit years under a `year` header. Bare calendar dates mean the same day in every timezone; multi-day sub-daily series include dates on ticks.
-- **Spreadsheet copies & binary guard**: Excel and Google Sheets TSV pasted straight onto the page; dropping binary `.xlsx`/`.xls`/PDF/image files returns an immediate actionable prompt instead of garbled text.
-- **Long titles & labels**: long chart titles and long horizontal bar labels wrap cleanly onto multiple lines so exports never clip off the canvas edge.
+- **Excel `.xlsx` workbooks & multi-format docs**: drop `.xlsx` workbooks directly (read natively in-browser with zero extra dependencies — handles dates, `%` formats, shared strings, and multi-sheet notes), paste or drop **Markdown tables** (ChatGPT / Notion / GitHub / Obsidian), **JSON / NDJSON** arrays, **SQL/ASCII box tables**, or copy an **HTML `<table>`** straight from any webpage or doc.
+- **Excel report preambles, `sep=;` & `#` comments**: strips Excel `sep=;` directives, leading `#` comment lines (GA, Prometheus), and multi-line single-column report headers automatically while adopting the first line as your chart title.
+- **Long titles & labels**: long chart titles and long horizontal bar labels wrap cleanly onto multiple lines (capped at 3 lines so extreme text never crushes the chart).
+- **UTF-16 Unicode Text**: Excel "Unicode Text" (UTF-16LE / UTF-16BE BOM) decodes cleanly without mojibake.
 - **Blank cells & large files**: blank cells are drawn as gaps; files over 1,000 rows are min-max downsampled after full-dataset classification to preserve peaks, lows, and number/unit format detection, with an explanatory note.
 - **Encoding fallbacks**: Big5 or Latin-1 exports still chart, with an honest note explaining why labels came out as `�` and to re-save as UTF-8. It won't refuse your file: it can't reliably tell a whole mis-encoded export from two stray bytes in a good one, so it says what it saw and lets you decide.
 
@@ -115,7 +117,7 @@ Accessible by design: the dropzone is a keyboard-interactive button, chart title
 
 Vite and vanilla TypeScript, [Chart.js](https://www.chartjs.org/) for drawing, [PapaParse](https://www.papaparse.com/) for the CSV, and [canvas2svg](https://github.com/gliffy/canvas2svg) for the vector export. No backend; it ships as static files to GitHub Pages. Zero analytics, zero cookies, zero third-party scripts.
 
-`npm test` runs 643 tests across 30 suites, covering column auto-detection, extrema-preserving min-max downsampling, horizontal bar label preservation, continuous numeric X-axes, time-axis synchronization, CJK dates & magnitude scaling, space/apostrophe thousands parsing, multi-line title/label wrapping, bar sorting, inline title editing, binary file drop guards, responsive SVG serialization, CVD & WCAG contrast tripwires, negative controls, zero-trust prototype pollution defense, UTF-8 BOM sanitization, offline SW timeout resilience, keyboard velocity, and multi-target PNG exports.
+`npm test` runs 656 tests across 31 suites, covering native `.xlsx` workbook parsing, Markdown/SQL/JSON/HTML table ingestion, column auto-detection, extrema-preserving min-max downsampling, horizontal bar label preservation, continuous numeric X-axes, time-axis synchronization, CJK dates & magnitude scaling, space/apostrophe thousands parsing, multi-line title/label wrapping, bar sorting, inline title editing, UTF-16LE/BE BOM decoding, responsive SVG serialization, CVD & WCAG contrast tripwires, negative controls, zero-trust prototype pollution defense, offline SW timeout resilience, keyboard velocity, and multi-target PNG exports.
 
 ## License
 

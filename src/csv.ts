@@ -1,5 +1,6 @@
 import Papa from "papaparse";
 import { MAX_SERIES } from "./detect";
+import { extractJsonTable, extractMarkdownOrAsciiTable } from "./ingest";
 import type { Column, ColumnType, ParsedCsv } from "./types";
 
 /** Above this many data rows we min-max downsample so charts stay legible, fast, and peak-faithful. */
@@ -37,7 +38,7 @@ export function detectBinaryFile(buffer: ArrayBuffer): string | null {
     b[6] === 0x1a &&
     b[7] === 0xe1
   ) {
-    return "That looks like a legacy Excel (.xls) file — export or save it as CSV first.";
+    return "That looks like a legacy Excel (.xls) or password-protected workbook — save it as unprotected .xlsx or CSV first.";
   }
   if (
     b.length >= 5 &&
@@ -107,6 +108,28 @@ export function decodeUtf8(buffer: ArrayBuffer): { text: string; looksNonUtf8: b
   // here to that stray byte — and we'd rather render those than refuse a good file.
   const looksNonUtf8 = repl >= 2 && repl > valid;
   return { text, looksNonUtf8 };
+}
+
+/**
+ * Decode uploaded text bytes: natively handles unambiguous UTF-16LE (`FF FE`) and UTF-16BE
+ * (`FE FF`) BOM files (e.g. Excel "Unicode Text" `.txt` exports) with zero mojibake, and
+ * falls back to `decodeUtf8` for everything else.
+ */
+export function decodeFileBytes(buffer: ArrayBuffer): { text: string; looksNonUtf8: boolean } {
+  const b = new Uint8Array(buffer, 0, Math.min(buffer.byteLength, 2));
+  if (b.length >= 2 && b[0] === 0xff && b[1] === 0xfe) {
+    return {
+      text: new TextDecoder("utf-16le", { fatal: false }).decode(buffer),
+      looksNonUtf8: false,
+    };
+  }
+  if (b.length >= 2 && b[0] === 0xfe && b[1] === 0xff) {
+    return {
+      text: new TextDecoder("utf-16be", { fatal: false }).decode(buffer),
+      looksNonUtf8: false,
+    };
+  }
+  return decodeUtf8(buffer);
 }
 
 type NumberFormat = "us" | "eu";
@@ -882,39 +905,26 @@ const SUMMARY_LABEL_RE =
 const isBlankLine = (row: string[]): boolean => row.length <= 1 && !(row[0] ?? "").trim();
 const isAllEmpty = (row: string[]): boolean => row.every((c) => !(c ?? "").trim());
 
-export function parseCsv(text: string): ParsedCsv {
-  const notes: string[] = [];
+/** Strip Excel's `sep=;` / `sep=,` / `sep=\t` first-line delimiter directive. */
+const EXCEL_SEP_RE = /^\s*sep=(.)\s*$/i;
 
-  // Strip trailing newlines so PapaParse's delimiter detection isn't tricked by a
-  // trailing empty row into seeing an average field count < 1.99 (which fails TSV guessing
-  // for 2-column Excel clipboard copies). Blank lines are filtered downstream.
-  const cleanText = text.replace(/^\uFEFF/, "");
-  const input = cleanText.replace(/[\r\n]+$/, "");
+/** Leading comment line (`# ...`, `## ...`), never matching a header like `#,name,val`. */
+const COMMENT_LINE_RE = /^\s*#(?:\s|#|$)/;
 
-  const result = Papa.parse<string[]>(input, {
-    header: false,
-    // NOT "greedy": that eats a header row of blank names (",,"), quietly promoting the
-    // first data row to the header. We drop blank lines ourselves, just below.
-    skipEmptyLines: false,
-    // Keep everything as strings; we do our own typed coercion.
-    dynamicTyping: false,
-  });
-
-  if (result.errors.length) {
-    // PapaParse recovers from most issues; only surface as a note, don't fail.
-    // Skip the delimiter-guess warning: it fires for legit single-column files.
-    const first = result.errors.find((e) => !/auto-detect delimiting/i.test(e.message));
-    if (first) {
-      notes.push(
-        `CSV note: ${first.message}${first.row != null ? ` (row ${first.row + 1})` : ""}.`
-      );
-    }
-  }
+/**
+ * Shared typed-column pipeline operating on an already-parsed 2D array of string cells
+ * (used by CSV/TSV, `.xlsx`, Markdown/ASCII tables, JSON/NDJSON, and HTML `<table>`).
+ */
+export function parseRows(
+  rawRows: string[][],
+  opts: { notes?: string[]; extractedTitle?: string } = {}
+): ParsedCsv {
+  const notes: string[] = [...(opts.notes ?? [])];
 
   // Blank *lines* (before, between, after the data) carry no fields and are noise. A row of
   // blank *cells* has structure: as the first row it is a header with unnamed columns, and
   // anywhere else it is an empty data row we can drop.
-  const rows = result.data
+  let rows = rawRows
     .filter((r) => r.length > 0 && !isBlankLine(r))
     .filter((r, i) => i === 0 || !isAllEmpty(r))
     .map((r) => r.map((cell) => scrub(cell ?? "").normalize("NFKC")));
@@ -923,47 +933,51 @@ export function parseCsv(text: string): ParsedCsv {
     throw new CsvError("Need a header row plus at least one data row.");
   }
 
-  let extractedTitle: string | undefined;
-  // If row 0 has only 1 non-empty cell (at column 0) while row 1 has 2 or more non-empty
-  // header cells, and total rows >= 3, treat row 0 as a report/document title.
-  // Guard against partially-blank header rows:
-  // - ",votes\nApples,30\nPears,45" (pandas/R unnamed index column: col 0 is empty)
-  // - "item,\nApples,30\nPears,45" (unnamed value column: row 1 already contains numeric data)
-  const row0Cells = rows[0].filter((c) => c.trim() !== "");
-  const row0FirstCell = (rows[0][0] ?? "").trim();
-  const row1NonEmpty = rows[1].filter((c) => c.trim() !== "");
-
-  // Check rows[1] across the effective non-empty width of rows[1..] so trailing blank Excel
-  // columns don't disqualify a real header row, while active-width blanks still guard against
-  // partially-blank headers like "item,\nApples,N/A".
-  const activeWidth = rows.slice(1).reduce((m, r) => {
-    let last = r.length;
-    while (last > 0 && !(r[last - 1] ?? "").trim()) last--;
-    return Math.max(m, last);
-  }, 0);
-  const row1Active = rows[1].slice(0, activeWidth);
+  let extractedTitle: string | undefined = opts.extractedTitle
+    ? scrub(opts.extractedTitle).normalize("NFKC").trim() || undefined
+    : undefined;
 
   const isNumericCell = (c: string) =>
     !Number.isNaN(toNumber(c, "us")) || !Number.isNaN(toNumber(c, "eu"));
 
-  let row1LooksLikeHeader = false;
-  if (row1Active.length >= 2 && row1Active.every((c) => !isMissingValue(c))) {
-    const allNonNumeric = row1Active.every((c) => !isNumericCell(c));
+  const rowLooksLikeHeader = (candidate: string[], fromHere: string[][]): boolean => {
+    const activeWidth = fromHere.reduce((m, r) => {
+      let last = r.length;
+      while (last > 0 && !(r[last - 1] ?? "").trim()) last--;
+      return Math.max(m, last);
+    }, 0);
+    const active = candidate.slice(0, activeWidth);
+    if (active.length < 2 || !active.every((c) => !isMissingValue(c))) return false;
+    const allNonNumeric = active.every((c) => !isNumericCell(c));
     const isPivotYearHeader =
-      row1Active.length >= 3 &&
-      !isNumericCell(row1Active[0]) &&
-      row1Active.slice(1).every((c) => /^(?:19|20)\d{2}$/.test(c.trim()));
-    row1LooksLikeHeader = allNonNumeric || isPivotYearHeader;
-  }
-  if (
-    rows.length >= 3 &&
-    row0Cells.length === 1 &&
-    row0FirstCell !== "" &&
-    row1NonEmpty.length >= 2 &&
-    row1LooksLikeHeader
-  ) {
-    extractedTitle = row0FirstCell;
-    rows.shift();
+      active.length >= 3 &&
+      !isNumericCell(active[0]) &&
+      active.slice(1).every((c) => /^(?:19|20)\d{2}$/.test(c.trim()));
+    return allNonNumeric || isPivotYearHeader;
+  };
+
+  // Detect a single-row report title OR a multi-line single-column Excel/report preamble
+  // (up to 8 metadata lines like Title / Generated / Currency above the real multi-column header).
+  // Guards against partially-blank header rows:
+  // - ",votes\nApples,30\nPears,45" (pandas/R unnamed index column: col 0 is empty)
+  // - "item,\nApples,30\nPears,45" (unnamed value column: row 1 already contains numeric data)
+  // - "item,\nApples,N/A\nPears,45" (missing placeholder in row 1)
+  const row0Cells = rows[0].filter((c) => c.trim() !== "");
+  const row0FirstCell = (rows[0][0] ?? "").trim();
+  if (rows.length >= 3 && row0Cells.length === 1 && row0FirstCell !== "") {
+    const maxPreamble = Math.min(8, rows.length - 2);
+    for (let h = 1; h <= maxPreamble; h++) {
+      const candidateNonEmpty = rows[h].filter((c) => c.trim() !== "");
+      if (candidateNonEmpty.length >= 2) {
+        if (rowLooksLikeHeader(rows[h], rows.slice(h))) {
+          extractedTitle ??= row0FirstCell;
+          rows = rows.slice(h);
+        }
+        break;
+      }
+      // Every preamble line before the header must carry at most 1 non-empty cell.
+      if (candidateNonEmpty.length > 1) break;
+    }
   }
 
   let body = rows.slice(1);
@@ -1069,4 +1083,74 @@ export function parseCsv(text: string): ParsedCsv {
     notes,
     extractedTitle,
   };
+}
+
+export function parseCsv(text: string): ParsedCsv {
+  // Strip UTF-8 BOM and trailing newlines so PapaParse's delimiter detection isn't tricked by
+  // a trailing empty row into seeing an average field count < 1.99 (which fails TSV guessing
+  // for 2-column Excel clipboard copies). Blank lines are filtered downstream.
+  const cleanText = text.replace(/^\uFEFF/, "");
+  const trimmedEnd = cleanText.replace(/[\r\n]+$/, "");
+
+  // 1. JSON arrays, wrapped datasets ({ data: [...] }), 2D arrays, or NDJSON (.jsonl).
+  const jsonTable = extractJsonTable(trimmedEnd);
+  if (jsonTable) {
+    return parseRows(jsonTable.rows, { extractedTitle: jsonTable.extractedTitle });
+  }
+
+  // 2. GitHub-Flavored Markdown tables or SQL/CLI ASCII box tables (+---+---+).
+  const mdTable = extractMarkdownOrAsciiTable(trimmedEnd);
+  if (mdTable) {
+    return parseRows(mdTable.rows, { extractedTitle: mdTable.extractedTitle });
+  }
+
+  // 3. Strip Excel `sep=;` directive and leading `# ` comment lines (GA, Prometheus, TSV).
+  const rawLines = trimmedEnd.split(/\r?\n/);
+  let explicitDelimiter: string | undefined;
+  let startLine = 0;
+
+  while (startLine < rawLines.length && rawLines[startLine].trim() === "") startLine++;
+  if (startLine < rawLines.length) {
+    const sepMatch = EXCEL_SEP_RE.exec(rawLines[startLine]);
+    if (sepMatch) {
+      explicitDelimiter = sepMatch[1];
+      startLine++;
+    }
+  }
+  let commentEnd = startLine;
+  while (
+    commentEnd < rawLines.length &&
+    (rawLines[commentEnd].trim() === "" || COMMENT_LINE_RE.test(rawLines[commentEnd]))
+  ) {
+    commentEnd++;
+  }
+  if (commentEnd > startLine && rawLines.length - commentEnd >= 2) {
+    startLine = commentEnd;
+  }
+
+  const input = startLine > 0 ? rawLines.slice(startLine).join("\n") : trimmedEnd;
+
+  const notes: string[] = [];
+  const result = Papa.parse<string[]>(input, {
+    header: false,
+    ...(explicitDelimiter ? { delimiter: explicitDelimiter } : {}),
+    // NOT "greedy": that eats a header row of blank names (",,"), quietly promoting the
+    // first data row to the header. We drop blank lines ourselves, just below.
+    skipEmptyLines: false,
+    // Keep everything as strings; we do our own typed coercion.
+    dynamicTyping: false,
+  });
+
+  if (result.errors.length) {
+    // PapaParse recovers from most issues; only surface as a note, don't fail.
+    // Skip the delimiter-guess warning: it fires for legit single-column files.
+    const first = result.errors.find((e) => !/auto-detect delimiting/i.test(e.message));
+    if (first) {
+      notes.push(
+        `CSV note: ${first.message}${first.row != null ? ` (row ${first.row + 1})` : ""}.`
+      );
+    }
+  }
+
+  return parseRows(result.data, { notes });
 }

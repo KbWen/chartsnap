@@ -810,6 +810,33 @@ Synthesized from a full 4-pillar empirical review (visuals in real desktop/mobil
       - **Stale status dismissal & paste panel polish:** Clear `#status` on theme, preset, sort, and title edits; add proper spacing and `Ctrl/⌘ + Enter` hint in `#paste-details`.
 - [x] **Must keep working:** All 623 existing tests pass plus 16 new v1.17 property tests (639 total across 30 suites); `npm run build` succeeds; `npm audit` has 0 vulnerabilities; PNG and SVG exports remain byte-deterministic; zero CSP violations on production preview (`npm run preview`); clean dev rendering on `npm run dev`.
 
+## v1.18 — universal zero-dependency document ingestion (confirmed 2026-12-23 by user)
+
+Eliminates import friction across every common desktop, web, and LLM document format without adding a single runtime npm dependency (0 new supply-chain risk, 0 CVEs, 100% offline browser-local execution).
+
+### Done criteria (v1.18)
+
+- [x] **Native `.xlsx` Excel workbook ingestion (`src/xlsx.ts`, `src/main.ts`):**
+      - Reads standard `.xlsx` workbooks directly in the browser using pure TypeScript ZIP Central Directory parsing + native `DecompressionStream("deflate-raw")` + `DOMParser` (zero npm dependencies).
+      - Supports ZIP `STORE` (0) and `DEFLATE` (8) including data-descriptor archives (`compressedSize` read from Central Directory), `xl/sharedStrings.xml` (ignoring phonetic `<rPh>` runs), `inlineStr`, cached formula `<v>`, sparse cell coordinates (`A1`..`ZZ99`), Excel 1900/1904 date serial numbers (`numFmtId` 14–22, 27–36, 50–58, and custom date `formatCode`s), and Excel percentage formats (`numFmtId` 9–10 / custom `%` scaled ×100 with `%` suffix).
+      - Multi-sheet workbooks chart the first visible sheet and emit an honest note naming the sheet and total sheet count.
+      - Zip-bomb safety guard (rejects >50 MB uncompressed XML entries or >2,000 archive entries); non-Excel `.zip` or corrupt archives surface an immediate, actionable error.
+- [x] **Markdown tables & SQL/ASCII box tables (`src/ingest.ts`, `src/csv.ts`, `src/a11y.ts`):**
+      - Extracts GFM Markdown tables (`| col | col |` + `| --- | ---: |`) including from documents with surrounding prose/headings (adopting a preceding `# Heading` as `extractedTitle`), stripping inline `**bold**` / `*italic*` / `` `code` `` markers inside cells, and parses SQL/CLI ASCII box tables (`+---+---+` + `| ... |`).
+      - Works via file drop (`.md`, `.txt`), `#paste-area`, and global page `Ctrl+V` (`isTabularPaste` recognizes pipe tables and JSON arrays without breaking prose-paste inertness).
+- [x] **JSON arrays, wrapped datasets & NDJSON (`src/ingest.ts`, `src/csv.ts`):**
+      - Parses JSON arrays of objects (`[{...}]`), wrapped objects containing an object array (`{"title": "...", "data": [{...}]}`), JSON 2D arrays (`[["h1","h2"], ...]`), and newline-delimited JSON (`NDJSON` / `.jsonl`) via file drop (`.json`, `.jsonl`), `#paste-area`, or global `Ctrl+V`.
+- [x] **HTML `<table>` clipboard fallback (`src/ingest.ts`, `src/main.ts`):**
+      - Global paste checks `clipboardData.getData("text/html")` via detached `DOMParser` when `text/plain` is not cleanly tabular, extracting the largest `<table>` (and `<caption>` title if present) from copied Wikipedia, Notion, Google Docs, Confluence, or Word tables without executing scripts.
+- [x] **Excel `sep=;` directives, `#` comment headers & multi-line report preambles (`src/csv.ts`):**
+      - Strips Excel `sep=;` / `sep=,` / `sep=\t` first-line directives and honors the declared delimiter without ever using `sep=;` as the chart title.
+      - Strips leading `#` comment lines (GA, Prometheus, scientific TSV/CSV exports).
+      - Skips multi-line single-column report preambles (up to 8 leading metadata lines above the real multi-column header) while adopting the first preamble line as `extractedTitle` and keeping partially-blank header guards (`",votes"`, `"item,\nApples,N/A"`) intact.
+- [x] **UTF-16LE / UTF-16BE BOM auto-decode & broadened file picker (`src/csv.ts`, `src/main.ts`, `index.html`):**
+      - `decodeFileBytes(buffer)` natively decodes unambiguous UTF-16LE (`FF FE`) and UTF-16BE (`FE FF`) BOM files (Excel "Unicode Text" `.txt`) cleanly with `looksNonUtf8: false`, while `decodeUtf8(buffer)` preserves its existing contract.
+      - File picker `accept` and dropzone copy advertise `.csv, .tsv, .txt, .xlsx, .json, .jsonl, .md`.
+- [x] **Must keep working:** All 643 existing tests pass plus 13 new v1.18 tests (656 total across 31 suites) covering real deflated `.xlsx` workbooks and all formats; `npm run build` succeeds; `npm audit` stays at 0 vulnerabilities; zero CSP violations; PNG/SVG byte-determinism preserved.
+
 ## Non-goals / Later / Not now
 
 ### Hard non-goals
@@ -825,7 +852,6 @@ Synthesized from a full 4-pillar empirical review (visuals in real desktop/mobil
 - **Aggregate repeated categories:** optional sum/count aggregation for repeated category rows (must guard against non-additive metrics like `%` or rates; currently warned honestly as-is).
 - **Data labels on bars:** direct value labels on bar exports.
 - **Editable axis labels:** inline axis-label override if needed (chart title editing shipped in v1.17).
-- **`.xlsx` input:** client-side Excel workbook ingestion (requires vetting a lean zero-network dependency; binary `.xlsx` drop guard shipped in v1.17).
 - **Transposed / wide P&L detection:** warn when a wide accounting table is sideways instead of only reporting the 6-series cap.
 - **Ambiguous dates & ROC years (`Jan-25`, `114/01/05`, `01/02/2025`, `民國年`):** needs a dedicated parser plus a both-readings note mechanism (currently charted safely as text to avoid silent wrong dates).
 - **True B&W print differentiation:** requires `canvas2svg` `<pattern>` hatched fills (dashes fail in both SVG and legend); README currently documents the color/CVD-only scope honestly (Door 2).

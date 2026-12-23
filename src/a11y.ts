@@ -96,8 +96,18 @@ export function collectNotes(parsed: ParsedCsv, detection: Detection): string[] 
 
 export function isTabularPaste(text: string | null | undefined): boolean {
   if (!text) return false;
+  const trimmed = text.trim();
+  if (!trimmed) return false;
+  // JSON array or object payload (even minified single-line JSON arrays).
+  if (
+    (trimmed.startsWith("[") && trimmed.endsWith("]")) ||
+    (trimmed.startsWith("{") && trimmed.endsWith("}"))
+  ) {
+    return true;
+  }
   const hasLinebreak = text.includes("\n") || text.includes("\r");
-  const hasDelimiter = text.includes(",") || text.includes("\t") || text.includes(";");
+  const hasDelimiter =
+    text.includes(",") || text.includes("\t") || text.includes(";") || text.includes("|");
   return hasLinebreak && hasDelimiter;
 }
 
