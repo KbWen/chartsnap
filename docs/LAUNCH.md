@@ -36,8 +36,8 @@
         copies image blobs directly to clipboard with descriptive slugified filenames on download.
       - Machado 2009 CVD simulation achieves min pairwise ΔE00 ≥ 15.0 for protanopia
         and deuteranopia on all themes; WCAG graphical contrast ≥ 3:1 across ±1 neighbourhood.
-      - `npm run build` succeeds (lean static bundle); zero CSP violations.
-      - Total test suite: 623 / 623 tests green across 29 test files.
+      - `npm run build` succeeds (lean static bundle); zero CSP violations; `npm audit` reports 0 vulnerabilities.
+      - Total test suite: 639 / 639 tests green across 30 test files (verified 2026-12-23 for v1.17.0, including live desktop & mobile browser checks on both `npm run dev` and `npm run preview`).
 
 ## Owner handoff
 

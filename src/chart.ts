@@ -19,7 +19,7 @@ import {
 import "./date-adapter";
 import { collectNotes, formatTitleWithUnit, mixedUnitsNote } from "./a11y";
 import { DEFAULT_THEME_ID, getTheme, listThemes, registerTheme, THEMES } from "./themes";
-import type { ChartTheme, Detection, ParsedCsv } from "./types";
+import type { BarSortMode, ChartTheme, Detection, ParsedCsv } from "./types";
 
 export { collectNotes, DEFAULT_THEME_ID, formatTitleWithUnit, getTheme, listThemes, mixedUnitsNote, registerTheme, THEMES };
 
@@ -113,6 +113,8 @@ export interface BuildOpts {
   animate?: boolean;
   /** Visual style theme. Defaults to 'editorial'. */
   theme?: ChartTheme;
+  /** Optional nominal bar ordering ('none' = CSV order, 'desc' = high to low by series 0). */
+  sortBars?: BarSortMode;
 }
 
 function num(n: number): number | null {
@@ -129,6 +131,56 @@ function visualWidth(s: string): number {
     w += WIDE_CHAR_RE.test(ch) ? 2 : 1;
   }
   return w;
+}
+
+/**
+ * Wrap a long title or category label into lines within `maxVisualCols` (East Asian wide
+ * characters count as 2). Returns the original string unchanged when it already fits,
+ * preserving byte-identical output for short/normal labels.
+ */
+export function wrapLabel(text: string, maxVisualCols: number): string | string[] {
+  const trimmed = text.trim();
+  if (!trimmed || visualWidth(trimmed) <= maxVisualCols) return text;
+  const limit = Math.max(8, maxVisualCols);
+  const lines: string[] = [];
+  let current = "";
+  let curW = 0;
+
+  const pushToken = (tok: string) => {
+    const tw = visualWidth(tok);
+    if (curW === 0) {
+      if (tw <= limit) {
+        current = tok;
+        curW = tw;
+      } else {
+        for (const ch of tok) {
+          const cw = WIDE_CHAR_RE.test(ch) ? 2 : 1;
+          if (curW > 0 && curW + cw > limit) {
+            lines.push(current);
+            current = ch;
+            curW = cw;
+          } else {
+            current += ch;
+            curW += cw;
+          }
+        }
+      }
+    } else if (curW + 1 + tw <= limit) {
+      current += ` ${tok}`;
+      curW += 1 + tw;
+    } else {
+      lines.push(current);
+      current = "";
+      curW = 0;
+      pushToken(tok);
+    }
+  };
+
+  for (const tok of trimmed.split(/\s+/)) {
+    pushToken(tok);
+  }
+  if (current) lines.push(current);
+  return lines.length > 1 ? lines : text;
 }
 
 /**
@@ -208,15 +260,18 @@ export function buildConfig(
     legend: fpx(12.5),
   };
   const multiSeries = detection.yColumns.length > 1 && detection.type !== "scatter";
+  const maxTitleCols = Math.max(20, Math.floor((width - px(48)) / (font.title * 0.52)));
+  const rawTitle = opts.title ?? "";
+  const titleText = rawTitle.trim() ? wrapLabel(rawTitle, maxTitleCols) : "";
 
   const plugins = {
     title: {
-      display: Boolean(opts.title?.trim()),
-      text: opts.title ?? "",
+      display: Boolean(rawTitle.trim()),
+      text: titleText,
       align: "start" as const,
       color: theme.ink,
       font: { size: font.title, weight: 700 as const },
-      padding: { top: px(4), bottom: multiSeries ? px(6) : px(16) },
+      padding: { top: px(4), bottom: multiSeries ? px(8) : px(16) },
     },
     legend: {
       display: multiSeries,
@@ -228,16 +283,18 @@ export function buildConfig(
         color: theme.muted,
         boxWidth: px(7),
         boxHeight: px(7),
-        padding: px(14),
+        padding: px(20),
         font: { size: font.legend },
       },
     },
     tooltip: {
       enabled: opts.animate !== false,
       backgroundColor: theme.ink,
-      padding: 10,
-      cornerRadius: 6,
-      boxPadding: 4,
+      padding: Math.round(9 * fontScale),
+      cornerRadius: Math.round(5 * fontScale),
+      boxPadding: Math.round(4 * fontScale),
+      titleFont: { size: fpx(11), weight: 600 as const },
+      bodyFont: { size: fpx(11) },
       usePointStyle: true,
     },
   };
@@ -304,8 +361,9 @@ export function buildConfig(
             label: `${formatTitleWithUnit(yc.name, yc.unit)} vs ${formatTitleWithUnit(xc.name, xc.unit)}`,
             data: points,
             backgroundColor: palette[0],
-            pointRadius: px(4),
-            pointHoverRadius: px(6),
+            pointRadius: Math.max(5, px(5.5)),
+            pointHoverRadius: Math.max(7, px(7.5)),
+            pointHitRadius: px(16),
             borderColor: theme.bg,
             borderWidth: px(1),
           },
@@ -363,6 +421,7 @@ export function buildConfig(
           px(3)
         ),
         pointHoverRadius: px(5),
+        pointHitRadius: px(16),
         // Straight segments, not a spline: smoothing invents values between
         // real data points (indefensible on e.g. sparse monthly finance data).
         tension: 0,
@@ -393,7 +452,32 @@ export function buildConfig(
                 : detection.quarterAxis
                   ? ("quarter" as const)
                   : tickUnit(x.times);
-              if (!unit) return {};
+              if (!unit) {
+                let firstDay: string | undefined;
+                let multiDay = false;
+                for (const t of x.times) {
+                  if (Number.isNaN(t)) continue;
+                  const d = new Date(t);
+                  const key = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+                  if (firstDay === undefined) firstDay = key;
+                  else if (key !== firstDay) {
+                    multiDay = true;
+                    break;
+                  }
+                }
+                if (multiDay) {
+                  return {
+                    time: {
+                      displayFormats: {
+                        hour: "MMM d, ha",
+                        minute: "MMM d, h:mm a",
+                        second: "MMM d, h:mm:ss a",
+                      },
+                    },
+                  };
+                }
+                return {};
+              }
               if (unit === "day") {
                 let firstYear: number | undefined;
                 let multiYear = false;
@@ -458,6 +542,7 @@ export function buildConfig(
           px(3)
         ),
         pointHoverRadius: px(5),
+        pointHitRadius: px(16),
         tension: 0,
         borderCapStyle: "round",
         borderJoinStyle: "round",
@@ -505,6 +590,24 @@ export function buildConfig(
     rowIndices.sort((a, b) => xCol.times[a] - xCol.times[b]);
   } else {
     for (let r = 0; r < parsed.rowCount; r++) rowIndices.push(r);
+    if (
+      detection.type === "bar" &&
+      xCol.name !== "Row" &&
+      opts.sortBars === "desc" &&
+      detection.yColumns.length > 0
+    ) {
+      const primaryNums = detection.yColumns[0].nums;
+      rowIndices.sort((a, b) => {
+        const va = primaryNums[a];
+        const vb = primaryNums[b];
+        const aNaN = Number.isNaN(va);
+        const bNaN = Number.isNaN(vb);
+        if (aNaN && bNaN) return a - b;
+        if (aNaN) return 1;
+        if (bNaN) return -1;
+        return vb - va || a - b;
+      });
+    }
   }
   const labels = rowIndices.map((r) => xCol.raw[r]);
   const maxLabelLen = labels.reduce((m, l) => Math.max(m, visualWidth(l)), 0);
@@ -523,6 +626,7 @@ export function buildConfig(
         borderWidth: Math.max(2, px(2.25)),
         pointRadius: linePointRadius(ys, labels.length <= 12, px(3)),
         pointHoverRadius: px(5),
+        pointHitRadius: px(16),
         tension: 0,
         borderCapStyle: "round",
         borderJoinStyle: "round",
@@ -605,7 +709,15 @@ export function buildConfig(
           y: {
             grid: { display: false },
             border: noBorder,
-            ticks: ticks({ autoSkip: labels.length > 18, maxRotation: 0 }),
+            ticks: ticks({
+              autoSkip: labels.length > 18,
+              maxRotation: 0,
+              callback(this: { getLabelForValue(v: number): string }, value: number | string) {
+                const raw =
+                  typeof value === "number" ? this.getLabelForValue(value) : String(value);
+                return visualWidth(raw) > 42 ? wrapLabel(raw, 36) : raw;
+              },
+            }),
           },
         },
       },

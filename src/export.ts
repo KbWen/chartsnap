@@ -2,7 +2,7 @@ import C2S from "canvas2svg";
 import { BasicPlatform, Chart, type ChartConfiguration } from "chart.js";
 import { buildConfig } from "./chart";
 import { getTheme } from "./themes";
-import type { ChartTheme, Detection, ExportPreset, ParsedCsv } from "./types";
+import type { BarSortMode, ChartTheme, Detection, ExportPreset, ParsedCsv } from "./types";
 
 export const PRESETS: ExportPreset[] = [
   { id: "twitter", label: "Twitter card · 1200×675", width: 1200, height: 675 },
@@ -20,7 +20,8 @@ function exportConfig(
   detection: Detection,
   title: string,
   preset: ExportPreset,
-  theme?: ChartTheme
+  theme?: ChartTheme,
+  sortBars?: BarSortMode
 ): ChartConfiguration {
   const config = buildConfig(parsed, detection, {
     title,
@@ -28,6 +29,7 @@ function exportConfig(
     height: preset.height,
     animate: false,
     theme,
+    sortBars,
   });
   config.options = {
     ...config.options,
@@ -46,12 +48,16 @@ function renderToCanvas(
   detection: Detection,
   title: string,
   preset: ExportPreset,
-  theme?: ChartTheme
+  theme?: ChartTheme,
+  sortBars?: BarSortMode
 ): { canvas: HTMLCanvasElement; chart: Chart } {
   const canvas = document.createElement("canvas");
   canvas.width = preset.width;
   canvas.height = preset.height;
-  const chart = new Chart(canvas, exportConfig(parsed, detection, title, preset, theme));
+  const chart = new Chart(
+    canvas,
+    exportConfig(parsed, detection, title, preset, theme, sortBars)
+  );
   return { canvas, chart };
 }
 
@@ -61,9 +67,10 @@ export async function exportPng(
   detection: Detection,
   title: string,
   preset: ExportPreset,
-  theme?: ChartTheme
+  theme?: ChartTheme,
+  sortBars?: BarSortMode
 ): Promise<Blob> {
-  const { canvas, chart } = renderToCanvas(parsed, detection, title, preset, theme);
+  const { canvas, chart } = renderToCanvas(parsed, detection, title, preset, theme, sortBars);
   try {
     const blob = await new Promise<Blob | null>((resolve) =>
       canvas.toBlob(resolve, "image/png")
@@ -87,12 +94,13 @@ export async function copyPngToClipboard(
   detection: Detection,
   title: string,
   preset: ExportPreset,
-  theme?: ChartTheme
+  theme?: ChartTheme,
+  sortBars?: BarSortMode
 ): Promise<void> {
   if (typeof ClipboardItem === "undefined" || !navigator.clipboard?.write) {
     throw new Error("Clipboard image copy is not supported in this browser — use Download PNG instead.");
   }
-  const blobPromise = exportPng(parsed, detection, title, preset, theme);
+  const blobPromise = exportPng(parsed, detection, title, preset, theme, sortBars);
   let item: ClipboardItem;
   try {
     item = new ClipboardItem({ "image/png": blobPromise });
@@ -154,7 +162,8 @@ export function renderSvgString(
   detection: Detection,
   title: string,
   preset: ExportPreset,
-  theme?: ChartTheme
+  theme?: ChartTheme,
+  sortBars?: BarSortMode
 ): string {
   const activeTheme = theme ?? getTheme();
   const ctx = new C2S(preset.width, preset.height);
@@ -168,7 +177,7 @@ export function renderSvgString(
   };
   (ctx as { canvas?: unknown }).canvas = fakeCanvas;
 
-  const config = exportConfig(parsed, detection, title, preset, activeTheme);
+  const config = exportConfig(parsed, detection, title, preset, activeTheme, sortBars);
   // canvas2svg can't honour destination-over compositing, so drop the raster
   // background plugin and paint the background straight into the SVG below.
   config.plugins = [];
@@ -215,9 +224,10 @@ export function exportSvg(
   detection: Detection,
   title: string,
   preset: ExportPreset,
-  theme?: ChartTheme
+  theme?: ChartTheme,
+  sortBars?: BarSortMode
 ): Blob {
-  const svg = renderSvgString(parsed, detection, title, preset, theme);
+  const svg = renderSvgString(parsed, detection, title, preset, theme, sortBars);
   return new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
 }
 

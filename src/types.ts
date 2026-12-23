@@ -31,6 +31,8 @@ export interface ParsedCsv {
 
 export type ChartType = "line" | "bar" | "scatter";
 
+export type BarSortMode = "none" | "desc";
+
 export interface Detection {
   type: ChartType;
   /** Column used for the x axis / category labels. */

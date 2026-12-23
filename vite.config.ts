@@ -174,11 +174,27 @@ function serviceWorker(): Plugin {
   };
 }
 
+/**
+ * Vite dev server injects CSS via inline <style> tags and connects via ws:// for HMR, both of
+ * which are blocked by index.html's production CSP (`style-src 'self'; connect-src 'none'`).
+ * Strip the CSP meta ONLY during `vite` dev serving (`apply: "serve"`) so `npm run dev` works
+ * cleanly out of the box while `index.html` on disk and `dist/index.html` retain the full CSP.
+ */
+function devCspRelax(): Plugin {
+  return {
+    name: "chartsnap-dev-csp-relax",
+    apply: "serve",
+    transformIndexHtml(html) {
+      return html.replace(/<meta\s+http-equiv="Content-Security-Policy"[^>]*>/i, "");
+    },
+  };
+}
+
 // Relative base so the built site works from any path on GitHub Pages
 // (e.g. https://<user>.github.io/chartsnap/) without hardcoding the repo name.
 export default defineConfig({
   base: "./",
-  plugins: [serviceWorker()],
+  plugins: [devCspRelax(), serviceWorker()],
   build: {
     target: "es2021",
   },

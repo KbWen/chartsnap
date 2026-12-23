@@ -782,6 +782,34 @@ Clears the remaining offline hanging-connection service worker backlog item and 
 - [x] **Test runner stability (`vite.config.ts`):** Vitest `testTimeout` raised to `30000` (with bounded worker concurrency if needed) so parallel `jsdom` + `node-canvas` cold-init suites do not spuriously time out at 15s on high-core machines.
 - [x] **Must keep working:** All 612 existing tests pass plus new property tests in `test/v116.test.ts`; `npm run build` succeeds; PNG/SVG byte-determinism preserved across all samples, presets, and themes.
 
+## v1.17 — holistic craft, data & UX polish, backlog & CVE cleanup (2026-12-23)
+
+Synthesized from a full 4-pillar empirical review (visuals in real desktop/mobile browser, interaction ergonomics, 20-case CSV parsing audit, and runtime/dev security audit). Resolves a live runtime `papaparse` CVE and all devDependencies CVEs, unblocks `npm run dev` under CSP, fixes empirically reproduced clipping/axis/tooltip/status defects, and clears 3 active backlog items (CVE upgrades, nominal bar sorting, inline title editing) without compromising zero-config defaults.
+
+### Done criteria (v1.17)
+
+- [x] **Security & dependency hygiene (`package.json`, `package-lock.json`, `vite.config.ts`):**
+      - Upgrade and exact-pin `papaparse` to `5.7.2` (resolving HIGH runtime CVE `GHSA-2m3w-6mh6-8j3w`), `vite` to `6.4.6`, and `vitest` to `4.1.12` (Node 20 CI compatible, eliminating `tinypool` and `@vitest/mocker` CVEs), plus clean transitive devDep patches so `npm audit --omit=dev` and `npm audit` report **0 vulnerabilities**.
+      - Fix `npm run dev` local development CSP blocker via a `serve`-only Vite plugin in `vite.config.ts` that strips the `<meta http-equiv="Content-Security-Policy">` tag during dev server only, while keeping the strict CSP untouched in `index.html` on disk and in `dist/index.html` production builds.
+- [x] **Data parsing resilience (`src/csv.ts`, `src/a11y.ts`):**
+      - **CJK dates & `YYYY/MM` slash year-month dates:** `cleanTime` parses `2025年1月`, `2025年01月`, `2025年1月5日`, `2025年01月05日`, and `2025/01` as validated local midnight timestamps (rejecting impossible dates like `2025年2月31日` and `2025/13`).
+      - **Space/NBSP & Swiss apostrophe thousands separators:** `cleanNumberString` normalizes strict 3-digit thousands grouping with spaces/NBSP (`1\u00A0234,50`, `1 234 567`) or apostrophes (`1'234.50`, `1’234.50`) without mixing separators and while rejecting non-grouped pairs like `"2025 01"` or `"10 20"`.
+      - **Summary-row peeling resilience:** `parseCsv` also strips trailing summary rows with trailing colons (`Total:`, `合計：`), additional CJK terms (`總和`, `平均數`), or leading blank index cells (e.g. pandas `,Total,180`).
+      - **Binary file drop guard:** `detectBinaryFile(buffer)` identifies `.xlsx`/ZIP, legacy `.xls`, PDF, and PNG/JPEG/GIF/WebP magic bytes before UTF-8 decoding so dropping a binary file yields an immediate, actionable message instead of mojibake or lag.
+      - **Repeated category awareness:** `collectNotes` appends an honest non-aggregating note when a categorical bar chart contains repeated category labels (e.g. transaction logs), without silently summing potentially non-additive metrics.
+- [x] **Chart rendering craft (`src/chart.ts`, `src/export.ts`):**
+      - **Long chart title wrapping:** `wrapLabel` wraps long titles (`> maxTitleCols`) cleanly on word/CJK boundaries into `string[]` so 6-series `autoTitle` and long report titles never clip off the right edge on Twitter, IG, or Story presets, while normal titles stay single-line strings.
+      - **Long horizontal bar label wrapping:** On `indexAxis: "y"` bar charts, category labels exceeding 42 visual columns wrap cleanly via tick formatting while preserving original single-line text in `#sr-table` and leaving `<= 42`-col labels untouched.
+      - **Multi-day sub-daily time axes:** When `tickUnit` falls through to sub-daily intervals and timestamps span multiple calendar days, set `displayFormats` (`hour: "MMM d, ha"`, `minute: "MMM d, h:mm a"`, `second: "MMM d, h:mm:ss a"`) so repeated hours across days are unambiguous; same-day sub-daily axes stay unchanged.
+      - **Opt-in categorical bar value sorting (`sortBars: "none" | "desc"`):** `buildConfig` supports sorting nominal categorical bars descending by series 0 (NaN last, ties stable), synchronized across preview, PNG, SVG, and `#sr-table`; default stays `"none"` (CSV order).
+      - **Legibility & preview hover polish:** Increase scatter `pointRadius` for clear legibility (`Math.max(5, px(5.5))`), add `pointHitRadius: px(16)` + scaled preview tooltip fonts + `interaction: { mode: "nearest", intersect: false }` on preview line & scatter charts, and give multi-series legends cleaner breathing room above the Y-axis.
+- [x] **UI layout & interaction polish (`index.html`, `src/style.css`, `src/main.ts`):**
+      - **Compact desktop toolbar:** Group `show as`, `theme`, and conditional `order` (`as-is` / `high → low`, shown only on nominal categorical bars) into a clean `.controls-bar` flex row.
+      - **Inline editable chart title (`#title-input`):** Quiet, zero-config inline title input pre-filled from `resolveTitle`, scrubbed with `scrub()`, updating preview, `#chart-title`, `#sr-table`, and slugified export filenames in real time (and preserved across chart-type toggles until a new dataset loads).
+      - **Portrait preview height cap:** Cap `.preview-wrap canvas` height (`max-height: min(68vh, 620px)`) so `IG story · 1080×1920` fits cleanly in the desktop viewport alongside `.export-bar`.
+      - **Stale status dismissal & paste panel polish:** Clear `#status` on theme, preset, sort, and title edits; add proper spacing and `Ctrl/⌘ + Enter` hint in `#paste-details`.
+- [x] **Must keep working:** All 623 existing tests pass plus 16 new v1.17 property tests (639 total across 30 suites); `npm run build` succeeds; `npm audit` has 0 vulnerabilities; PNG and SVG exports remain byte-deterministic; zero CSP violations on production preview (`npm run preview`); clean dev rendering on `npm run dev`.
+
 ## Non-goals / Later / Not now
 
 ### Hard non-goals
@@ -791,16 +819,13 @@ Clears the remaining offline hanging-connection service worker backlog item and 
 - No dashboards, no multi-chart, no data storage, no accounts, no analytics, no AI, no error bars.
 
 ### Active Backlog — Maintenance / Infra
-- **devDependencies-only CVE upgrades:** runtime `--omit=dev` has 0 vulnerabilities; evaluate major/minor dev tool upgrades (Vite / Vitest / jsdom) when ready.
-- **CONTRIBUTING.md layout:** surface "works out of the box on Windows/macOS" above the Linux `apt-get` block for `node-canvas`.
 - **Architecture caveat (not a bug):** `sw.js` uses `skipWaiting()` + `clients.claim()`, which is safe only while the bundle stays a single JS chunk; revisit if dynamic `import()` is ever introduced.
 
 ### Active Backlog — Later (needs scope decision before speccing)
-- **Sort categorical bars by value:** only when X is nominal text (preserving calendar/ordinal order).
-- **Aggregate repeated categories:** sum/count repeated category rows instead of plotting/sampling raw rows.
+- **Aggregate repeated categories:** optional sum/count aggregation for repeated category rows (must guard against non-additive metrics like `%` or rates; currently warned honestly as-is).
 - **Data labels on bars:** direct value labels on bar exports.
-- **Editable chart title / axis labels:** lightweight inline editing without turning into a chart builder.
-- **`.xlsx` input:** client-side Excel workbook ingestion (requires vetting a lean zero-network dependency).
+- **Editable axis labels:** inline axis-label override if needed (chart title editing shipped in v1.17).
+- **`.xlsx` input:** client-side Excel workbook ingestion (requires vetting a lean zero-network dependency; binary `.xlsx` drop guard shipped in v1.17).
 - **Transposed / wide P&L detection:** warn when a wide accounting table is sideways instead of only reporting the 6-series cap.
 - **Ambiguous dates & ROC years (`Jan-25`, `114/01/05`, `01/02/2025`, `民國年`):** needs a dedicated parser plus a both-readings note mechanism (currently charted safely as text to avoid silent wrong dates).
 - **True B&W print differentiation:** requires `canvas2svg` `<pattern>` hatched fills (dashes fail in both SVG and legend); README currently documents the color/CVD-only scope honestly (Door 2).
@@ -809,6 +834,7 @@ Clears the remaining offline hanging-connection service worker backlog item and 
 - **2026-07-10 audit (8/8 resolved in v1.2–v1.3):** EU thousands-dot ambiguity, local-midnight bare dates, dropped-series note, offline service worker, byte-reproducible SVG `clipPath` IDs, blank header survival, `year`-header guard, XML-illegal C0 scrubbing.
 - **2026-07-16 review (resolved across v1.5–v1.16):** WCAG AA UI contrast & `:focus-visible`, DOM title + `#sr-table` + permanent live regions + `<button>` dropzone + `prefers-reduced-motion` + `withBusy` focus, CVD-safe palettes & WCAG 1.4.11 >=3:1 rounding safety, thousands separators & `en-US` locale, CJK SVG font stack, NFKC full-width digits, mobile `@media` + `navigator.share` + IG Story + Slide 16:9 + Copy PNG, `connect-src 'none'` CSP, horizontal bars & CJK visual width, continuous numeric X-axis on forced `line`, Excel title row & trailing `Total` footer peeling, currency/percent/CJK magnitude units, content-hashed SW cache + 503 fallback + 3s hanging-connection timeout race, exact `papaparse` pinning.
 - **2026-11-26 empirical review (7/7 resolved in v1.15):** Excel accounting zero, Unicode minus `U+2212`, leading-dot decimals, CJK visual width, isolated point visibility on `>12`-row lines, multi-year day labels, ragged 1-column row 0 guard.
+- **2026-12-23 holistic review (resolved in v1.17):** runtime `papaparse` & all devDependencies CVEs (`0` vulns), `CONTRIBUTING.md` layout cleanup, `npm run dev` CSP serving fix, CJK & `YYYY/MM` dates, space/apostrophe thousands separators, binary file drop guard, long title & long horizontal label wrapping, multi-day hourly axis dates, opt-in categorical bar value sorting, inline editable chart title, portrait preview height cap, interactive preview tooltips, stale status dismissal.
 
 ## Tech shape
 

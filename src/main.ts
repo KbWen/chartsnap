@@ -11,7 +11,7 @@ import {
   slugifyTitle,
   withBusy,
 } from "./a11y";
-import { CsvError, decodeUtf8, parseCsv, scrub } from "./csv";
+import { CsvError, decodeUtf8, detectBinaryFile, parseCsv, scrub } from "./csv";
 import { DetectError, detectChart, feasibleTypes } from "./detect";
 import {
   copyPngToClipboard,
@@ -22,7 +22,7 @@ import {
   renderSvgString,
   shareFile,
 } from "./export";
-import type { ChartTheme, ChartType, Detection, ExportPreset, ParsedCsv } from "./types";
+import type { BarSortMode, ChartTheme, ChartType, Detection, ExportPreset, ParsedCsv } from "./types";
 // Bundled sample CSVs, inlined at build time (?raw) so "try a sample" needs no network.
 import sampleLine from "../samples/monthly-sales.csv?raw";
 import sampleBar from "../samples/fruit-votes.csv?raw";
@@ -53,6 +53,9 @@ const copyPngBtn = $<HTMLButtonElement>("copy-png");
 const dlSvg = $<HTMLButtonElement>("dl-svg");
 const typeButtons = [...document.querySelectorAll<HTMLButtonElement>(".type-btn")];
 const themeToggleEl = $<HTMLElement>("theme-toggle");
+const sortToggleEl = document.getElementById("sort-toggle");
+const sortButtons = [...document.querySelectorAll<HTMLButtonElement>(".sort-btn")];
+const titleInput = document.getElementById("title-input") as HTMLInputElement | null;
 const sampleButtons = [...document.querySelectorAll<HTMLButtonElement>("[data-sample]")];
 
 // ---- app state ----------------------------------------------------------
@@ -61,6 +64,8 @@ interface State {
   detection: Detection;
   title: string;
   sourceTitle?: string;
+  customTitle: boolean;
+  sortBars: BarSortMode;
 }
 let state: State | null = null;
 let previewChart: Chart | null = null;
@@ -112,6 +117,24 @@ function previewSize(p: ExportPreset): { w: number; h: number } {
   return { w: Math.round(p.width * k), h: Math.round(p.height * k) };
 }
 
+function canSortBars(detection: Detection): boolean {
+  return (
+    detection.type === "bar" &&
+    detection.xColumn.type === "category" &&
+    detection.xColumn.name !== "Row"
+  );
+}
+
+function syncSortToggle(detection: Detection, sortBars: BarSortMode): void {
+  const show = canSortBars(detection);
+  if (sortToggleEl) sortToggleEl.hidden = !show;
+  for (const btn of sortButtons) {
+    const active = btn.dataset.sort === sortBars;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-pressed", String(active));
+  }
+}
+
 function renderPreview(): void {
   if (!state) return;
   const preset = currentPreset();
@@ -127,6 +150,7 @@ function renderPreview(): void {
     height: h,
     basis: preset.width, // size type from the preset, so the preview matches the download
     theme: currentTheme(),
+    sortBars: state.sortBars,
   });
   config.options = {
     ...config.options,
@@ -135,6 +159,9 @@ function renderPreview(): void {
     devicePixelRatio: 1,
     // Render instantly (no entry animation) — snappier, and keeps the page idle.
     animation: false,
+    ...(state.detection.type === "line" || state.detection.type === "scatter"
+      ? { interaction: { mode: "nearest" as const, intersect: false } }
+      : {}),
   };
   previewChart = new Chart(previewCanvas, config);
   populateSrTable(srTableEl, srSummaryEl, config, state.detection, state.parsed, state.title);
@@ -168,7 +195,15 @@ function render(
   const detection = opts.preDetected ?? detectChart(parsed); // may throw DetectError
   const cleanSource = sourceTitle?.trim() || undefined;
   const title = resolveTitle(detection, parsed, cleanSource);
-  state = { parsed, detection, title, sourceTitle: cleanSource };
+  state = {
+    parsed,
+    detection,
+    title,
+    sourceTitle: cleanSource,
+    customTitle: false,
+    sortBars: "none",
+  };
+  if (titleInput) titleInput.value = title;
 
   syncSampleChips(opts.sampleKey);
   infoEl.textContent = detection.reason;
@@ -187,6 +222,7 @@ function render(
 
   renderPreview();
   syncToggle(parsed, detection.type);
+  syncSortToggle(detection, state.sortBars);
   if (!opts.skipScroll) {
     resultEl.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
   }
@@ -197,14 +233,19 @@ function setChartType(type: ChartType): void {
   if (!state) return;
   try {
     const detection = detectChart(state.parsed, type);
-    const title = resolveTitle(detection, state.parsed, state.sourceTitle);
-    state = { ...state, detection, title };
+    const title = state.customTitle
+      ? state.title
+      : resolveTitle(detection, state.parsed, state.sourceTitle);
+    const sortBars: BarSortMode = canSortBars(detection) ? state.sortBars : "none";
+    state = { ...state, detection, title, sortBars };
+    if (titleInput && !state.customTitle) titleInput.value = title;
     infoEl.textContent = detection.reason;
     // Switching to scatter drops every series past the second — re-state what's left out.
     showNotes(state.parsed, detection);
     clearStatus();
     renderPreview();
     syncToggle(state.parsed, type);
+    syncSortToggle(detection, sortBars);
   } catch (err) {
     showStatus((err as Error).message, "error");
   }
@@ -250,8 +291,29 @@ themeToggleEl.addEventListener("click", (e) => {
   if (newTheme !== currentThemeId) {
     currentThemeId = newTheme;
     syncThemeButtons();
+    clearStatus();
     renderPreview();
   }
+});
+
+sortToggleEl?.addEventListener("click", (e) => {
+  if (!state) return;
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>(".sort-btn");
+  const mode = btn?.dataset.sort as BarSortMode | undefined;
+  if (!mode || mode === state.sortBars) return;
+  state = { ...state, sortBars: mode };
+  syncSortToggle(state.detection, mode);
+  clearStatus();
+  renderPreview();
+});
+
+titleInput?.addEventListener("input", () => {
+  if (!state) return;
+  const next = scrub(titleInput.value);
+  if (next !== titleInput.value) titleInput.value = next;
+  state = { ...state, title: next, customTitle: true };
+  clearStatus();
+  renderPreview();
 });
 
 // ---- input handling -----------------------------------------------------
@@ -265,6 +327,21 @@ const UNDECODABLE_NOTE =
   "Some characters didn't decode as UTF-8 — any label showing “\uFFFD” is one of them. If the whole chart looks garbled, re-save the file as UTF-8 CSV (most spreadsheets: “Save As → CSV UTF-8”).";
 
 let fileLoadSeq = 0;
+
+function resetErrorState(message: string): void {
+  previewChart?.destroy();
+  previewChart = null;
+  state = null;
+  syncSampleChips(undefined);
+  if (titleInput) titleInput.value = "";
+  if (sortToggleEl) sortToggleEl.hidden = true;
+  showStatus(message, "error");
+  resultEl.hidden = true;
+  notesEl.textContent = "";
+  chartTitleEl.textContent = "";
+  srSummaryEl.textContent = "";
+  srTableEl.replaceChildren();
+}
 
 function handleText(
   text: string,
@@ -281,20 +358,11 @@ function handleText(
     parsed.notes.unshift(...extraNotes);
     render(parsed, sourceTitle, opts);
   } catch (err) {
-    previewChart?.destroy();
-    previewChart = null;
-    state = null;
-    syncSampleChips(undefined);
     if (err instanceof CsvError || err instanceof DetectError) {
-      showStatus(err.message, "error");
+      resetErrorState(err.message);
     } else {
-      showStatus(`Couldn't read that CSV: ${(err as Error).message}`, "error");
+      resetErrorState(`Couldn't read that CSV: ${(err as Error).message}`);
     }
-    resultEl.hidden = true;
-    notesEl.textContent = "";
-    chartTitleEl.textContent = "";
-    srSummaryEl.textContent = "";
-    srTableEl.replaceChildren();
   }
 }
 
@@ -304,6 +372,11 @@ function handleFile(file: File): void {
   reader.onload = () => {
     if (reqId !== fileLoadSeq) return;
     const buf = reader.result as ArrayBuffer;
+    const binaryError = detectBinaryFile(buf);
+    if (binaryError) {
+      resetErrorState(binaryError);
+      return;
+    }
     const { text, looksNonUtf8 } = decodeUtf8(buf);
     // Chart it either way, and say what happened. Refusing was the most destructive thing this
     // tool did, and it did it to files that ARE UTF-8: the detector cannot tell two stray
@@ -393,7 +466,10 @@ for (const btn of sampleButtons) {
 }
 
 // ---- export -------------------------------------------------------------
-presetSelect.addEventListener("change", renderPreview);
+presetSelect.addEventListener("change", () => {
+  clearStatus();
+  renderPreview();
+});
 
 dlPng.addEventListener(
   "click",
@@ -403,7 +479,14 @@ dlPng.addEventListener(
     async () => {
       if (!state) return;
       const preset = currentPreset();
-      const blob = await exportPng(state.parsed, state.detection, state.title, preset, currentTheme());
+      const blob = await exportPng(
+        state.parsed,
+        state.detection,
+        state.title,
+        preset,
+        currentTheme(),
+        state.sortBars
+      );
       const slug = slugifyTitle(state.title);
       const name = `${slug}-${preset.id}.png`;
       // On a phone the share sheet is the only route to the camera roll, and the camera roll is
@@ -428,7 +511,8 @@ copyPngBtn.addEventListener(
         state.detection,
         state.title,
         currentPreset(),
-        currentTheme()
+        currentTheme(),
+        state.sortBars
       );
       showStatus("Copied PNG to clipboard.", "info");
     },
@@ -444,7 +528,14 @@ dlSvg.addEventListener(
     () => {
       if (!state) return;
       const preset = currentPreset();
-      const blob = exportSvg(state.parsed, state.detection, state.title, preset, currentTheme());
+      const blob = exportSvg(
+        state.parsed,
+        state.detection,
+        state.title,
+        preset,
+        currentTheme(),
+        state.sortBars
+      );
       const slug = slugifyTitle(state.title);
       downloadBlob(blob, `${slug}-${preset.id}.svg`);
     },
@@ -489,12 +580,12 @@ if (import.meta.env.DEV) {
     svgFor: (id: string) => {
       if (!state) return null;
       const p = PRESETS.find((x) => x.id === id) ?? PRESETS[0];
-      return renderSvgString(state.parsed, state.detection, state.title, p, currentTheme());
+      return renderSvgString(state.parsed, state.detection, state.title, p, currentTheme(), state.sortBars);
     },
     pngLenFor: async (id: string) => {
       if (!state) return null;
       const p = PRESETS.find((x) => x.id === id) ?? PRESETS[0];
-      const blob = await exportPng(state.parsed, state.detection, state.title, p, currentTheme());
+      const blob = await exportPng(state.parsed, state.detection, state.title, p, currentTheme(), state.sortBars);
       return blob.size;
     },
   };

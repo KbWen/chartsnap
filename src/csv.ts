@@ -11,6 +11,74 @@ const TYPE_THRESHOLD = 0.8;
 export class CsvError extends Error {}
 
 /**
+ * Inspect the leading magic bytes of an uploaded file before UTF-8 decoding.
+ * Returns a user-facing error message if the file is clearly a binary format
+ * (Excel .xlsx/.xls, ZIP, PDF, or image), or null for plain text/CSV.
+ */
+export function detectBinaryFile(buffer: ArrayBuffer): string | null {
+  const b = new Uint8Array(buffer, 0, Math.min(buffer.byteLength, 12));
+  if (
+    b.length >= 4 &&
+    b[0] === 0x50 &&
+    b[1] === 0x4b &&
+    (b[2] === 0x03 || b[2] === 0x05) &&
+    (b[3] === 0x04 || b[3] === 0x06)
+  ) {
+    return "That looks like an Excel (.xlsx) or ZIP archive — export or save it as CSV first.";
+  }
+  if (
+    b.length >= 8 &&
+    b[0] === 0xd0 &&
+    b[1] === 0xcf &&
+    b[2] === 0x11 &&
+    b[3] === 0xe0 &&
+    b[4] === 0xa1 &&
+    b[5] === 0xb1 &&
+    b[6] === 0x1a &&
+    b[7] === 0xe1
+  ) {
+    return "That looks like a legacy Excel (.xls) file — export or save it as CSV first.";
+  }
+  if (
+    b.length >= 5 &&
+    b[0] === 0x25 &&
+    b[1] === 0x50 &&
+    b[2] === 0x44 &&
+    b[3] === 0x46 &&
+    b[4] === 0x2d
+  ) {
+    return "That looks like a PDF file — chartsnap reads CSV or TSV files.";
+  }
+  const isPng =
+    b.length >= 8 &&
+    b[0] === 0x89 &&
+    b[1] === 0x50 &&
+    b[2] === 0x4e &&
+    b[3] === 0x47 &&
+    b[4] === 0x0d &&
+    b[5] === 0x0a &&
+    b[6] === 0x1a &&
+    b[7] === 0x0a;
+  const isJpg = b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff;
+  const isGif =
+    b.length >= 4 && b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x38;
+  const isWebp =
+    b.length >= 12 &&
+    b[0] === 0x52 &&
+    b[1] === 0x49 &&
+    b[2] === 0x46 &&
+    b[3] === 0x46 &&
+    b[8] === 0x57 &&
+    b[9] === 0x45 &&
+    b[10] === 0x42 &&
+    b[11] === 0x50;
+  if (isPng || isJpg || isGif || isWebp) {
+    return "That looks like an image file — drop a CSV or TSV file instead.";
+  }
+  return null;
+}
+
+/**
  * Decode raw file bytes as UTF-8. Returns the text plus a flag when the bytes
  * don't look like valid UTF-8 (U+FFFD replacement chars appeared), so the UI can
  * show a graceful "re-save as UTF-8" message instead of rendering mojibake.
@@ -54,6 +122,9 @@ const EU_SCI_RE = /^[+-]?\d+,\d+e[+-]?\d+$/i;
 
 /** A 1–3 digit lead, one separator, exactly three digits: "3.850", "2,500". */
 const GROUPED = /^[+-]?[1-9]\d{0,2}[.,]\d{3}$/;
+
+/** Strict 3-digit space/NBSP or Swiss apostrophe thousands grouping (no mixed separators). */
+const ALT_GROUPED = /^[+-]?\d{1,3}(?:([ '\u2019])\d{3})(?:\1\d{3})*(?:[.,]\d+)?$/;
 
 /** Standard missing/empty cell placeholders that should not disqualify numbers. */
 const NA_PLACEHOLDERS = new Set(["n/a", "na", "-", "—", "\u2212", "null", "none", "nan"]);
@@ -178,6 +249,13 @@ export function cleanNumberString(s: string): CleanedNumber {
   ) {
     const unit = suffixUnit ? `${prefixUnit}${suffixUnit}` : prefixUnit;
     return { cleaned: "0", unit };
+  }
+
+  // Normalize strict 3-digit space/NBSP or Swiss apostrophe thousands separators
+  // (e.g. "1 234,50", "1 234 567", "1'234.50"). Non-grouped pairs like "2025 01" stay rejected.
+  const altGroup = ALT_GROUPED.exec(t);
+  if (altGroup) {
+    t = t.split(altGroup[1]).join("");
   }
 
   // TENTH-MAN GUARD:
@@ -336,6 +414,12 @@ const CALENDAR_DATE = /^(\d{4})(?:-(\d{1,2})(?:-(\d{1,2}))?)?$/;
 /** "2025.01.05" — 3-segment year-first dot date (2-segment "2025.01" is excluded so decimal prices stay numeric). */
 const DOT_DATE = /^(\d{4})\.(\d{1,2})\.(\d{1,2})$/;
 
+/** "2025/01" — year-first slash year-month date (local midnight, matching "2025-01"). */
+const SLASH_YM = /^(\d{4})\/(\d{1,2})$/;
+
+/** "2025年1月", "2025年01月05日" — unambiguous CJK year-month / year-month-day dates. */
+const CJK_DATE = /^(\d{4})年(\d{1,2})月(?:(\d{1,2})日)?$/;
+
 /** Explicit quarter labels: "2025-Q1", "2025 Q1", "2025/Q1", "Q1 2025". */
 const QUARTER_YEAR_FIRST = /^(\d{4})\s*[-/. ]?\s*Q([1-4])$/i;
 const QUARTER_Q_FIRST = /^Q([1-4])\s*[-/. ]?\s*(\d{4})$/i;
@@ -461,6 +545,23 @@ function cleanTime(s: string, bareYearOk: boolean): number {
     const d = new Date(year, month, day);
     const valid = d.getFullYear() === year && d.getMonth() === month && d.getDate() === day;
     return valid ? +d : NaN;
+  }
+
+  const slashYm = SLASH_YM.exec(t);
+  if (slashYm) {
+    const year = Number(slashYm[1]);
+    const month = Number(slashYm[2]);
+    if (year < 1900 || year > 2099 || month < 1 || month > 12) return NaN;
+    return +new Date(year, month - 1, 1);
+  }
+
+  const cjk = CJK_DATE.exec(t);
+  if (cjk) {
+    const year = Number(cjk[1]);
+    if (year < 1900 || year > 2099) return NaN;
+    const month = Number(cjk[2]) - 1;
+    const day = Number(cjk[3] ?? 1);
+    return isValidCalendarDate(year, month, day) ? +new Date(year, month, day) : NaN;
   }
 
   const q = parseQuarter(t);
@@ -724,7 +825,7 @@ function unreadDateNote(column: string, raw: string[]): string | null {
 
 /** Exact summary/footer row labels at the bottom of spreadsheet exports. */
 const SUMMARY_LABEL_RE =
-  /^(?:total|totals|grand\s+total|sub[-\s]?total|sum|average|avg|mean|合計|總計|小計|總額|總數|平均)$/i;
+  /^(?:total|totals|grand\s+total|sub[-\s]?total|sum|average|avg|mean|合計|總計|總和|小計|總額|總數|平均|平均數)\s*:?$/i;
 
 /** A line that carried no fields at all — a truly blank line, not a row of blank cells. */
 const isBlankLine = (row: string[]): boolean => row.length <= 1 && !(row[0] ?? "").trim();
@@ -837,12 +938,14 @@ export function parseCsv(text: string): ParsedCsv {
   const excludedSummaries: string[] = [];
   while (body.length >= 3 && width >= 2) {
     const last = body[body.length - 1];
-    const label = (last[0] ?? "").trim();
-    const rest = last.slice(1);
+    const labelIdx = last.findIndex((c) => (c ?? "").trim() !== "");
+    if (labelIdx < 0 || labelIdx >= last.length - 1) break;
+    const label = (last[labelIdx] ?? "").trim();
+    const rest = last.slice(labelIdx + 1);
     const hasNumeric = rest.some((c) => isNumericCell(c));
     const allRestNumericOrMissing = rest.every((c) => isMissingValue(c) || isNumericCell(c));
     if (SUMMARY_LABEL_RE.test(label) && hasNumeric && allRestNumericOrMissing) {
-      excludedSummaries.unshift(label);
+      excludedSummaries.unshift(label.replace(/:$/, "").trim());
       body.pop();
     } else {
       break;

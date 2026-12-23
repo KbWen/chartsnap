@@ -69,6 +69,28 @@ export function collectNotes(parsed: ParsedCsv, detection: Detection): string[] 
   if (mixed && !lines.includes(mixed)) {
     lines.push(mixed);
   }
+  if (
+    detection.type === "bar" &&
+    detection.xColumn.type === "category" &&
+    detection.xColumn.name !== "Row"
+  ) {
+    const seen = new Set<string>();
+    let dup: string | undefined;
+    for (const raw of detection.xColumn.raw) {
+      const k = raw.trim();
+      if (!k) continue;
+      if (seen.has(k)) {
+        dup = k;
+        break;
+      }
+      seen.add(k);
+    }
+    if (dup) {
+      lines.push(
+        `Some categories appear more than once (e.g. “${dup}”) — charting each row as-is without aggregating.`
+      );
+    }
+  }
   return lines;
 }
 

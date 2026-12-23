@@ -230,6 +230,20 @@ main {
   border-color: transparent;
 }
 
+.paste-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.paste-hint {
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  color: var(--faint);
+}
+
 /* ---- status & notes: permanent live regions ---- */
 .status:empty,
 .notes:empty {
@@ -274,7 +288,7 @@ main {
 .notes {
   margin: 16px 0 0;
   font-family: var(--font-mono);
-  /* --muted (5.19:1), not --faint (3.00:1, fails AA at this size). These lines are the only
+  /* --muted (6.42:1), not --faint (4.61:1). These lines are the only
      warning that a chart may be wrong — an unreadable warning is not a warning. */
   color: var(--muted);
   font-size: 0.8rem;
@@ -312,13 +326,28 @@ main {
   color: var(--ink);
 }
 
+/* ---- controls toolbar: compact row on desktop, wraps cleanly on narrow screens ---- */
+.controls-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 22px;
+  margin: 10px 0 12px;
+}
+
 /* ---- chart-type override (escape hatch) ---- */
-.type-toggle {
+.type-toggle,
+.theme-toggle,
+.sort-toggle {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
-  margin: 0 0 14px;
+  margin: 0;
+}
+
+.sort-toggle[hidden] {
+  display: none;
 }
 
 .toggle-label {
@@ -330,7 +359,9 @@ main {
   margin-right: 4px;
 }
 
-.type-btn {
+.type-btn,
+.theme-btn,
+.sort-btn {
   font-family: var(--font-mono);
   font-size: 0.8rem;
   color: var(--muted);
@@ -342,67 +373,70 @@ main {
   transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
 }
 
-.type-btn:hover:not(:disabled):not(.active) {
+.type-btn:hover:not(:disabled):not(.active),
+.theme-btn:hover:not(:disabled):not(.active),
+.sort-btn:hover:not(:disabled):not(.active) {
   border-color: var(--accent);
   color: var(--accent);
 }
 
-.type-btn.active {
+.type-btn.active,
+.theme-btn.active,
+.sort-btn.active {
   background: var(--accent);
   color: var(--accent-ink);
   border-color: var(--accent);
 }
 
-.type-btn:disabled {
+.type-btn:disabled,
+.theme-btn:disabled,
+.sort-btn:disabled {
   opacity: 0.4;
   cursor: not-allowed;
 }
 
-.type-btn:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-
-/* ---- theme toggle ---- */
-.theme-toggle {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 0 0 14px;
-}
-
-.theme-btn {
-  font-family: var(--font-mono);
-  font-size: 0.8rem;
-  color: var(--muted);
-  background: var(--card);
-  border: 1px solid var(--line-strong);
-  border-radius: 999px;
-  padding: 4px 13px;
-  cursor: pointer;
-  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
-}
-
-.theme-btn:hover:not(:disabled):not(.active) {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-
-.theme-btn.active {
-  background: var(--accent);
-  color: var(--accent-ink);
-  border-color: var(--accent);
-}
-
-.theme-btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
+.type-btn:focus-visible,
+.sort-btn:focus-visible,
 .theme-btn:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
+}
+
+/* ---- inline editable chart title ---- */
+.title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 14px;
+}
+
+.title-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 6px 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--card);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 0.92rem;
+  font-weight: 500;
+  transition: border-color 0.15s ease;
+}
+
+.title-input::placeholder {
+  color: var(--faint);
+  font-weight: 400;
+}
+
+.title-input:hover {
+  border-color: var(--muted);
+}
+
+.title-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-color: transparent;
 }
 
 /* ---- preview: hairline frame, whisper of a shadow ---- */
@@ -419,6 +453,8 @@ main {
 
 .preview-wrap canvas {
   max-width: 100%;
+  max-height: min(68vh, 620px);
+  width: auto !important;
   height: auto !important;
 }
 
@@ -545,6 +581,8 @@ main {
   .chip,
   .type-btn,
   .theme-btn,
+  .sort-btn,
+  .title-input,
   .btn,
   .select {
     min-height: 44px;
@@ -553,6 +591,7 @@ main {
   .chip,
   .type-btn,
   .theme-btn,
+  .sort-btn,
   .btn {
     display: inline-flex;
     align-items: center;
@@ -566,7 +605,8 @@ main {
   }
 
   /* Exactly 16px. Below it, iOS zooms on focus and strands you scrolled sideways. */
-  .paste textarea {
+  .paste textarea,
+  .title-input {
     font-size: 16px;
   }
 
