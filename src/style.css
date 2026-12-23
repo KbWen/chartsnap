@@ -338,6 +338,7 @@ main {
 /* ---- chart-type override (escape hatch) ---- */
 .type-toggle,
 .theme-toggle,
+.accent-toggle,
 .sort-toggle {
   display: flex;
   align-items: center;
@@ -346,8 +347,64 @@ main {
   margin: 0;
 }
 
-.sort-toggle[hidden] {
+.sort-toggle[hidden],
+.peak-btn[hidden] {
   display: none;
+}
+
+/* ---- accent color swatches (pure CSS — zero inline styles for strict CSP) ---- */
+.accent-btn {
+  position: relative;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1.5px solid var(--line-strong);
+  background: var(--card);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: border-color 0.15s ease, transform 0.1s ease;
+}
+
+.accent-btn::after {
+  content: "";
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  display: block;
+}
+
+.accent-btn[data-accent="default"]::after {
+  background: conic-gradient(#155e4c 0 120deg, #0f4c81 120deg 240deg, #18181b 240deg 360deg);
+}
+.accent-btn[data-accent="pine"]::after { background: #155e4c; }
+.accent-btn[data-accent="navy"]::after { background: #0f4c81; }
+.accent-btn[data-accent="amber"]::after { background: #b45309; }
+.accent-btn[data-accent="crimson"]::after { background: #991b1b; }
+.accent-btn[data-accent="plum"]::after { background: #6b21a8; }
+
+.accent-toggle[data-dark="true"] .accent-btn[data-accent="default"]::after { background: #34ad8a; }
+.accent-toggle[data-dark="true"] .accent-btn[data-accent="pine"]::after { background: #34ad8a; }
+.accent-toggle[data-dark="true"] .accent-btn[data-accent="navy"]::after { background: #5c94f0; }
+.accent-toggle[data-dark="true"] .accent-btn[data-accent="amber"]::after { background: #f2c15a; }
+.accent-toggle[data-dark="true"] .accent-btn[data-accent="crimson"]::after { background: #e05c6c; }
+.accent-toggle[data-dark="true"] .accent-btn[data-accent="plum"]::after { background: #b884e6; }
+
+.accent-btn:hover {
+  border-color: var(--ink);
+  transform: scale(1.06);
+}
+
+.accent-btn.active {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 1.5px var(--ink);
+}
+
+.accent-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .toggle-label {
@@ -462,9 +519,19 @@ main {
 .export-bar {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 8px;
   align-items: center;
   margin-top: 20px;
+}
+
+.export-bar .select {
+  padding: 9px 10px;
+  font-size: 0.88rem;
+}
+
+.export-bar .btn {
+  padding: 9px 11px;
+  font-size: 0.88rem;
 }
 
 .export-label {
@@ -582,10 +649,20 @@ main {
   .type-btn,
   .theme-btn,
   .sort-btn,
+  .accent-btn,
   .title-input,
   .btn,
   .select {
     min-height: 44px;
+  }
+
+  .accent-btn {
+    min-width: 44px;
+  }
+
+  .accent-btn::after {
+    width: 20px;
+    height: 20px;
   }
 
   .chip,

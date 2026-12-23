@@ -1,7 +1,13 @@
 import "./style.css";
 import { Chart } from "chart.js";
 import { buildConfig } from "./chart";
-import { DEFAULT_THEME_ID, getTheme, listThemes } from "./themes";
+import {
+  DEFAULT_THEME_ID,
+  getTheme,
+  isDarkTheme,
+  listThemes,
+  resolveThemeWithAccent,
+} from "./themes";
 import {
   bindDropzoneEvents,
   collectNotes,
@@ -24,6 +30,7 @@ import { DetectError, detectChart, feasibleTypes } from "./detect";
 import {
   copyPngToClipboard,
   downloadBlob,
+  exportGif,
   exportPng,
   exportSvg,
   PRESETS,
@@ -32,7 +39,15 @@ import {
 } from "./export";
 import { extractHtmlTable } from "./ingest";
 import { isZipBuffer, parseXlsxBuffer, XlsxError } from "./xlsx";
-import type { BarSortMode, ChartTheme, ChartType, Detection, ExportPreset, ParsedCsv } from "./types";
+import type {
+  AccentId,
+  BarSortMode,
+  ChartTheme,
+  ChartType,
+  Detection,
+  ExportPreset,
+  ParsedCsv,
+} from "./types";
 // Bundled sample CSVs, inlined at build time (?raw) so "try a sample" needs no network.
 import sampleLine from "../samples/monthly-sales.csv?raw";
 import sampleBar from "../samples/fruit-votes.csv?raw";
@@ -60,11 +75,15 @@ const previewCanvas = $<HTMLCanvasElement>("preview");
 const presetSelect = $<HTMLSelectElement>("preset");
 const dlPng = $<HTMLButtonElement>("dl-png");
 const copyPngBtn = $<HTMLButtonElement>("copy-png");
+const dlGif = document.getElementById("dl-gif") as HTMLButtonElement | null;
 const dlSvg = $<HTMLButtonElement>("dl-svg");
 const typeButtons = [...document.querySelectorAll<HTMLButtonElement>(".type-btn")];
 const themeToggleEl = $<HTMLElement>("theme-toggle");
+const accentToggleEl = document.getElementById("accent-toggle");
+const accentButtons = [...document.querySelectorAll<HTMLButtonElement>(".accent-btn")];
 const sortToggleEl = document.getElementById("sort-toggle");
-const sortButtons = [...document.querySelectorAll<HTMLButtonElement>(".sort-btn")];
+const sortButtons = [...document.querySelectorAll<HTMLButtonElement>(".sort-btn[data-sort]")];
+const peakToggleBtn = document.getElementById("peak-toggle") as HTMLButtonElement | null;
 const titleInput = document.getElementById("title-input") as HTMLInputElement | null;
 const sampleButtons = [...document.querySelectorAll<HTMLButtonElement>("[data-sample]")];
 
@@ -76,11 +95,14 @@ interface State {
   sourceTitle?: string;
   customTitle: boolean;
   sortBars: BarSortMode;
+  highlightPeak: boolean;
 }
 let state: State | null = null;
 let previewChart: Chart | null = null;
 let currentThemeId: string = DEFAULT_THEME_ID;
-const currentTheme = (): ChartTheme => getTheme(currentThemeId);
+let currentAccentId: AccentId = "default";
+const currentTheme = (): ChartTheme =>
+  resolveThemeWithAccent(getTheme(currentThemeId), currentAccentId);
 
 // ---- preset select ------------------------------------------------------
 for (const p of PRESETS) {
@@ -135,11 +157,31 @@ function canSortBars(detection: Detection): boolean {
   );
 }
 
-function syncSortToggle(detection: Detection, sortBars: BarSortMode): void {
+function canHighlightPeak(detection: Detection): boolean {
+  return canSortBars(detection) && detection.yColumns.length === 1;
+}
+
+function syncSortToggle(detection: Detection, sortBars: BarSortMode, highlightPeak: boolean): void {
   const show = canSortBars(detection);
   if (sortToggleEl) sortToggleEl.hidden = !show;
   for (const btn of sortButtons) {
     const active = btn.dataset.sort === sortBars;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-pressed", String(active));
+  }
+  if (peakToggleBtn) {
+    const showPeak = canHighlightPeak(detection);
+    peakToggleBtn.hidden = !showPeak;
+    peakToggleBtn.classList.toggle("active", showPeak && highlightPeak);
+    peakToggleBtn.setAttribute("aria-pressed", String(showPeak && highlightPeak));
+  }
+}
+
+function syncAccentButtons(): void {
+  const dark = isDarkTheme(getTheme(currentThemeId));
+  if (accentToggleEl) accentToggleEl.dataset.dark = String(dark);
+  for (const btn of accentButtons) {
+    const active = btn.dataset.accent === currentAccentId;
     btn.classList.toggle("active", active);
     btn.setAttribute("aria-pressed", String(active));
   }
@@ -161,6 +203,7 @@ function renderPreview(): void {
     basis: preset.width, // size type from the preset, so the preview matches the download
     theme: currentTheme(),
     sortBars: state.sortBars,
+    highlightPeak: state.highlightPeak,
   });
   config.options = {
     ...config.options,
@@ -212,6 +255,7 @@ function render(
     sourceTitle: cleanSource,
     customTitle: false,
     sortBars: "none",
+    highlightPeak: false,
   };
   if (titleInput) titleInput.value = title;
 
@@ -232,7 +276,7 @@ function render(
 
   renderPreview();
   syncToggle(parsed, detection.type);
-  syncSortToggle(detection, state.sortBars);
+  syncSortToggle(detection, state.sortBars, state.highlightPeak);
   if (!opts.skipScroll) {
     resultEl.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
   }
@@ -247,7 +291,8 @@ function setChartType(type: ChartType): void {
       ? state.title
       : resolveTitle(detection, state.parsed, state.sourceTitle);
     const sortBars: BarSortMode = canSortBars(detection) ? state.sortBars : "none";
-    state = { ...state, detection, title, sortBars };
+    const highlightPeak = canHighlightPeak(detection) ? state.highlightPeak : false;
+    state = { ...state, detection, title, sortBars, highlightPeak };
     if (titleInput && !state.customTitle) titleInput.value = title;
     infoEl.textContent = detection.reason;
     // Switching to scatter drops every series past the second — re-state what's left out.
@@ -255,7 +300,7 @@ function setChartType(type: ChartType): void {
     clearStatus();
     renderPreview();
     syncToggle(state.parsed, type);
-    syncSortToggle(detection, sortBars);
+    syncSortToggle(detection, sortBars, highlightPeak);
   } catch (err) {
     showStatus((err as Error).message, "error");
   }
@@ -294,6 +339,7 @@ function initThemes(): void {
 }
 
 initThemes();
+syncAccentButtons();
 themeToggleEl.addEventListener("click", (e) => {
   const btn = (e.target as HTMLElement).closest<HTMLButtonElement>(".theme-btn");
   if (!btn || !btn.dataset.theme) return;
@@ -301,18 +347,39 @@ themeToggleEl.addEventListener("click", (e) => {
   if (newTheme !== currentThemeId) {
     currentThemeId = newTheme;
     syncThemeButtons();
+    syncAccentButtons();
     clearStatus();
     renderPreview();
   }
 });
 
+accentToggleEl?.addEventListener("click", (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>(".accent-btn");
+  const nextAccent = btn?.dataset.accent as AccentId | undefined;
+  if (!nextAccent || nextAccent === currentAccentId) return;
+  currentAccentId = nextAccent;
+  syncAccentButtons();
+  clearStatus();
+  renderPreview();
+});
+
 sortToggleEl?.addEventListener("click", (e) => {
   if (!state) return;
-  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>(".sort-btn");
+  const target = e.target as HTMLElement;
+  const peakBtn = target.closest<HTMLButtonElement>("#peak-toggle");
+  if (peakBtn) {
+    const next = !state.highlightPeak;
+    state = { ...state, highlightPeak: next };
+    syncSortToggle(state.detection, state.sortBars, next);
+    clearStatus();
+    renderPreview();
+    return;
+  }
+  const btn = target.closest<HTMLButtonElement>(".sort-btn[data-sort]");
   const mode = btn?.dataset.sort as BarSortMode | undefined;
   if (!mode || mode === state.sortBars) return;
   state = { ...state, sortBars: mode };
-  syncSortToggle(state.detection, mode);
+  syncSortToggle(state.detection, mode, state.highlightPeak);
   clearStatus();
   renderPreview();
 });
@@ -529,7 +596,8 @@ dlPng.addEventListener(
         state.title,
         preset,
         currentTheme(),
-        state.sortBars
+        state.sortBars,
+        state.highlightPeak
       );
       const slug = slugifyTitle(state.title);
       const name = `${slug}-${preset.id}.png`;
@@ -556,13 +624,43 @@ copyPngBtn.addEventListener(
         state.title,
         currentPreset(),
         currentTheme(),
-        state.sortBars
+        state.sortBars,
+        state.highlightPeak
       );
       showStatus("Copied PNG to clipboard.", "info");
     },
     (err) => showStatus(`Copy failed: ${err.message}`, "error")
   )
 );
+
+if (dlGif) {
+  dlGif.addEventListener(
+    "click",
+    withBusy(
+      dlGif,
+      "Encoding GIF…",
+      async () => {
+        if (!state) return;
+        const preset = currentPreset();
+        // Yield a frame so the busy label paints before synchronous canvas/LZW encoding.
+        await new Promise((r) => setTimeout(r, 16));
+        const blob = exportGif(
+          state.parsed,
+          state.detection,
+          state.title,
+          preset,
+          currentTheme(),
+          state.sortBars,
+          state.highlightPeak
+        );
+        const slug = slugifyTitle(state.title);
+        const name = `${slug}-${preset.id}.gif`;
+        if ((await shareFile(blob, name)) === "unavailable") downloadBlob(blob, name);
+      },
+      (err) => showStatus(`GIF export failed: ${err.message}`, "error")
+    )
+  );
+}
 
 dlSvg.addEventListener(
   "click",
@@ -578,7 +676,8 @@ dlSvg.addEventListener(
         state.title,
         preset,
         currentTheme(),
-        state.sortBars
+        state.sortBars,
+        state.highlightPeak
       );
       const slug = slugifyTitle(state.title);
       downloadBlob(blob, `${slug}-${preset.id}.svg`);
@@ -624,12 +723,42 @@ if (import.meta.env.DEV) {
     svgFor: (id: string) => {
       if (!state) return null;
       const p = PRESETS.find((x) => x.id === id) ?? PRESETS[0];
-      return renderSvgString(state.parsed, state.detection, state.title, p, currentTheme(), state.sortBars);
+      return renderSvgString(
+        state.parsed,
+        state.detection,
+        state.title,
+        p,
+        currentTheme(),
+        state.sortBars,
+        state.highlightPeak
+      );
     },
     pngLenFor: async (id: string) => {
       if (!state) return null;
       const p = PRESETS.find((x) => x.id === id) ?? PRESETS[0];
-      const blob = await exportPng(state.parsed, state.detection, state.title, p, currentTheme(), state.sortBars);
+      const blob = await exportPng(
+        state.parsed,
+        state.detection,
+        state.title,
+        p,
+        currentTheme(),
+        state.sortBars,
+        state.highlightPeak
+      );
+      return blob.size;
+    },
+    gifLenFor: (id: string) => {
+      if (!state) return null;
+      const p = PRESETS.find((x) => x.id === id) ?? PRESETS[0];
+      const blob = exportGif(
+        state.parsed,
+        state.detection,
+        state.title,
+        p,
+        currentTheme(),
+        state.sortBars,
+        state.highlightPeak
+      );
       return blob.size;
     },
   };

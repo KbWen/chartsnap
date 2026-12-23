@@ -2,7 +2,7 @@
 
 Turn a CSV into a chart you can post, without uploading it anywhere.
 
-Drop a CSV, Excel (`.xlsx`), TSV, JSON, or Markdown table — chartsnap guesses a chart from your columns, and you download a PNG or SVG
+Drop a CSV, Excel (`.xlsx`), TSV, JSON, or Markdown table — chartsnap guesses a chart from your columns, and you download a PNG, animated GIF, or SVG
 sized for slides, social media, or an A4 page — or copy the PNG straight to your clipboard.
 It all runs in the browser, so your data never touches a server.
 
@@ -64,6 +64,8 @@ Visual themes give your chart the right tone for where it's being shared — des
 - **Editorial** (default) — warm paper background (`#fffdf8`) with deep pine lead (`#155e4c`) and warm ochre accents. Quiet authority and thoughtful editorial reporting, inspired by *The Financial Times* and *The Economist*.
 - **Corporate Slate** — crisp pure white (`#ffffff`) with classic navy lead (`#0f4c81`) and balanced slate tones. Confident, clean presentation tailored for boardrooms, investor memos, and executive decks.
 - **Nordic Minimal** — cool stone background (`#fafaf9`) with pitch charcoal lead (`#18181b`) and graphite rules. Restrained modern precision, tuned to match tools like Linear and contemporary technical analytics.
+- **Obsidian Dark** — warm charcoal dark paper (`#171614`) with luminous jade lead (`#34ad8a`) and warm ivory ink (`#f3efe6`). Built for dark slide decks and dark-mode social feeds without harsh neon glare.
+- **Accent swatches & peak highlight** — pick from 6 contrast-safe lead accents (auto-adapted for light and dark themes), or toggle `highlight peak` on single-series bar charts to spotlight the top bar while softening the rest.
 
 Every theme palette is mathematically verified:
 - **WCAG 1.4.11 graphical contrast** $\ge 3:1$ against its canvas background across rounding boundaries.
@@ -71,7 +73,7 @@ Every theme palette is mathematically verified:
 
 ### Export presets
 
-Pick a size and download, or copy straight to your clipboard in one click. PNG and SVG both, free, no watermark, saved with descriptive slugified filenames based on your chart title or source file. SVG exports declare responsive `viewBox` coordinates for lossless scaling in Figma, Keynote, Illustrator, and responsive web layouts.
+Pick a size and download, or copy straight to your clipboard in one click. PNG, animated GIF, and SVG — all free, no watermark, saved with descriptive slugified filenames based on your chart title or source file. SVG exports declare responsive `viewBox` coordinates for lossless scaling in Figma, Keynote, Illustrator, and responsive web layouts; animated GIF exports encode smooth ease-out reveal animations (line sweep, staggered bar wave, scatter reveal + 1.8s hold) natively in the browser with zero backend.
 
 - **Slide 16:9** — 1920 × 1080 (presentations, Keynote, PowerPoint, Google Slides)
 - **Twitter card** — 1200 × 675
@@ -117,7 +119,7 @@ Accessible by design: the dropzone is a keyboard-interactive button, chart title
 
 Vite and vanilla TypeScript, [Chart.js](https://www.chartjs.org/) for drawing, [PapaParse](https://www.papaparse.com/) for the CSV, and [canvas2svg](https://github.com/gliffy/canvas2svg) for the vector export. No backend; it ships as static files to GitHub Pages. Zero analytics, zero cookies, zero third-party scripts.
 
-`npm test` runs 656 tests across 31 suites, covering native `.xlsx` workbook parsing, Markdown/SQL/JSON/HTML table ingestion, column auto-detection, extrema-preserving min-max downsampling, horizontal bar label preservation, continuous numeric X-axes, time-axis synchronization, CJK dates & magnitude scaling, space/apostrophe thousands parsing, multi-line title/label wrapping, bar sorting, inline title editing, UTF-16LE/BE BOM decoding, responsive SVG serialization, CVD & WCAG contrast tripwires, negative controls, zero-trust prototype pollution defense, offline SW timeout resilience, keyboard velocity, and multi-target PNG exports.
+`npm test` runs 700 tests across 32 suites, covering native `.xlsx` workbook parsing, Markdown/SQL/JSON/HTML table ingestion, animated GIF89a + LZW round-trip verification, dark theme & accent swatch contrast/CVD tripwires, peak-bar highlighting, column auto-detection, extrema-preserving min-max downsampling, horizontal bar label preservation, continuous numeric X-axes, time-axis synchronization, CJK dates & magnitude scaling, space/apostrophe thousands parsing, multi-line title/label wrapping, bar sorting, inline title editing, UTF-16LE/BE BOM decoding, responsive SVG serialization, negative controls, zero-trust prototype pollution defense, offline SW timeout resilience, keyboard velocity, and multi-target PNG exports.
 
 ## License
 

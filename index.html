@@ -114,11 +114,22 @@
             <button type="button" class="theme-btn active" data-theme="editorial" aria-pressed="true">editorial</button>
             <button type="button" class="theme-btn" data-theme="corporate" aria-pressed="false">corporate</button>
             <button type="button" class="theme-btn" data-theme="nordic" aria-pressed="false">nordic</button>
+            <button type="button" class="theme-btn" data-theme="obsidian" aria-pressed="false">obsidian</button>
+          </div>
+          <div class="accent-toggle" id="accent-toggle" role="group" aria-label="Primary color">
+            <span class="toggle-label">accent</span>
+            <button type="button" class="accent-btn active" data-accent="default" aria-label="Theme default color" aria-pressed="true" title="Theme default"></button>
+            <button type="button" class="accent-btn" data-accent="pine" aria-label="Pine accent" aria-pressed="false" title="Pine"></button>
+            <button type="button" class="accent-btn" data-accent="navy" aria-label="Blue accent" aria-pressed="false" title="Blue"></button>
+            <button type="button" class="accent-btn" data-accent="amber" aria-label="Ochre accent" aria-pressed="false" title="Ochre"></button>
+            <button type="button" class="accent-btn" data-accent="crimson" aria-label="Crimson accent" aria-pressed="false" title="Crimson"></button>
+            <button type="button" class="accent-btn" data-accent="plum" aria-label="Plum accent" aria-pressed="false" title="Plum"></button>
           </div>
           <div class="sort-toggle" id="sort-toggle" role="group" aria-label="Bar order" hidden>
             <span class="toggle-label">order</span>
             <button type="button" class="sort-btn active" data-sort="none" aria-pressed="true">as-is</button>
             <button type="button" class="sort-btn" data-sort="desc" aria-pressed="false">high &rarr; low</button>
+            <button type="button" class="sort-btn peak-btn" id="peak-toggle" aria-pressed="false" hidden>highlight peak</button>
           </div>
         </div>
         <div class="title-row">
@@ -141,9 +152,10 @@
           <select id="preset" class="select"></select>
           <button id="dl-png" type="button" class="btn btn-primary">Download PNG</button>
           <button id="copy-png" type="button" class="btn">Copy PNG</button>
+          <button id="dl-gif" type="button" class="btn">Download GIF</button>
           <button id="dl-svg" type="button" class="btn">Download SVG</button>
         </div>
-        <p class="export-hint">Free PNG, clipboard copy & vector SVG — no watermark.</p>
+        <p class="export-hint">Free PNG, clipboard copy, animated GIF &amp; vector SVG — no watermark.</p>
       </section>
     </main>
 

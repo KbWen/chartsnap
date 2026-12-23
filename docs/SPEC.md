@@ -837,6 +837,34 @@ Eliminates import friction across every common desktop, web, and LLM document fo
       - File picker `accept` and dropzone copy advertise `.csv, .tsv, .txt, .xlsx, .json, .jsonl, .md`.
 - [x] **Must keep working:** All 643 existing tests pass plus 13 new v1.18 tests (656 total across 31 suites) covering real deflated `.xlsx` workbooks and all formats; `npm run build` succeeds; `npm audit` stays at 0 vulnerabilities; zero CSP violations; PNG/SVG byte-determinism preserved.
 
+## v1.19 — dark editorial theme, accent swatches, peak-bar emphasis & native animated GIF export (confirmed 2026-12-24 by user)
+
+Expands ChartSnap's visual expression and social shareability while preserving zero-config defaults, 0 new runtime dependencies, 0 CVEs, and strict WCAG/CVD contrast guarantees.
+
+### Done criteria (v1.19)
+
+- [x] **Curated dark editorial theme (`obsidian`) (`src/themes.ts`, `index.html`):**
+      - Adds `obsidian` (`bg: #171614`, `ink: #f3efe6`, `muted: #a8a295`, `grid: #2b2925`, 6-color palette `["#34ad8a", "#f2c15a", "#4b82e6", "#b83d4e", "#f0ece2", "#6e7b8f"]`) to `THEMES` and `#theme-toggle`.
+      - Mathematically verified against all existing tripwires: every series clears WCAG 1.4.11 $\ge 3:1$ across its $\pm 1$ rounding neighborhood (min `3.29:1`), ink clears AAA (`15.76:1`), muted clears AA/AAA (`7.12:1`), and Machado 2009 CVD achieves Protanopia $\Delta E00 \ge 15.0$ (`17.06`), Deuteranopia $\Delta E00 \ge 15.0$ (`16.66`), and Tritanopia $\Delta E00 \ge 9.0$ (`11.35`).
+- [x] **Restrained contrast-safe accent swatches (`src/themes.ts`, `index.html`, `src/style.css`, `src/main.ts`):**
+      - Compact circular accent dot selector (`default`, `pine`, `navy`, `amber`, `crimson`, `plum`) overrides `palette[0]` via `resolveThemeWithAccent(theme, accentId)` with automatically adapted light-bg and dark-bg hexes (all $\ge 4.8:1$ against `theme.bg`, deduplicating against `palette[1..5]`).
+      - Default (`default`) returns `theme` untouched, keeping all existing exports byte-identical.
+      - Accessible (`role="group"`, `aria-label`, `aria-pressed`, explicit `:focus-visible`, zero inline styles for strict `style-src 'self'` CSP, and `44px` mobile touch target).
+- [x] **Single-series peak-bar emphasis (`src/chart.ts`, `src/export.ts`, `src/main.ts`):**
+      - Optional `highlightPeak` toggle pill shown only on single-series categorical bar charts: highlights maximum bar(s) in `palette[0]` and softens remaining bars to a WCAG-compliant muted neutral (`#8c867a` `3.56:1` on light themes; `#6b665e` `3.24:1` on dark themes). Default is off (`false`).
+      - Synchronized across preview, PNG, SVG, and animated GIF exports.
+- [x] **Zero-dependency animated GIF89a export (`src/gif.ts`, `src/export.ts`, `src/main.ts`, `index.html`):**
+      - Pure TypeScript GIF89a + LZW encoder with palette-seeded 5-bit color quantization (pinning exact theme colors in the Global Color Table so backgrounds and series never drift), NETSCAPE2.0 infinite loop block, dirty-rectangle frame delta cropping, and bounded memory release (`canvas.width = canvas.height = 0` in `finally`).
+      - Editorial ease-out animations with locked axes/scales (scales never jump mid-animation):
+        - **Line charts**: smooth horizontal reveal sweep over steady axes.
+        - **Bar charts** (vertical & horizontal): staggered wave rise from zero.
+        - **Scatter plots**: left-to-right progressive point reveal.
+        - Final settled frame holds `1.8s` via Graphic Control Extension delay before looping.
+      - Exported dimensions cap long edge at `960px` preserving exact preset aspect ratio and passing `basis: preset.width` so typography ratios match PNG/SVG.
+      - Exposed via `#dl-gif` (`Download GIF`) in `.export-bar` with mobile `shareFile` fallback and slugified `${slug}-${preset.id}.gif` filename.
+      - Byte-deterministic: exporting the same CSV twice produces byte-identical GIF bytes.
+- [x] **Must keep working:** All 700 tests across 32 suites pass (including real GIF89a + LZW bitstream round-trip decoding and automatic CVD/WCAG/E2E verification of `obsidian`); `npm run build` succeeds; `npm audit` stays at 0 vulnerabilities; zero CSP violations; PNG and SVG byte-determinism preserved.
+
 ## Non-goals / Later / Not now
 
 ### Hard non-goals

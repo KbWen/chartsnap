@@ -18,10 +18,31 @@ import {
 } from "chart.js";
 import "./date-adapter";
 import { collectNotes, formatTitleWithUnit, mixedUnitsNote } from "./a11y";
-import { DEFAULT_THEME_ID, getTheme, listThemes, registerTheme, THEMES } from "./themes";
+import {
+  ACCENTS,
+  DEFAULT_THEME_ID,
+  getTheme,
+  isDarkTheme,
+  listThemes,
+  registerTheme,
+  resolveThemeWithAccent,
+  THEMES,
+} from "./themes";
 import type { BarSortMode, ChartTheme, Detection, ParsedCsv } from "./types";
 
-export { collectNotes, DEFAULT_THEME_ID, formatTitleWithUnit, getTheme, listThemes, mixedUnitsNote, registerTheme, THEMES };
+export {
+  ACCENTS,
+  collectNotes,
+  DEFAULT_THEME_ID,
+  formatTitleWithUnit,
+  getTheme,
+  isDarkTheme,
+  listThemes,
+  mixedUnitsNote,
+  registerTheme,
+  resolveThemeWithAccent,
+  THEMES,
+};
 
 // Register only what the three chart types need. `...registerables` would also pull in
 // pie/doughnut/radar/polarArea/bubble, the radial + logarithmic scales, Filler and
@@ -115,6 +136,8 @@ export interface BuildOpts {
   theme?: ChartTheme;
   /** Optional nominal bar ordering ('none' = CSV order, 'desc' = high to low by series 0). */
   sortBars?: BarSortMode;
+  /** Optional single-series bar emphasis: highlights maximum bar(s) in accent, mutes others. */
+  highlightPeak?: boolean;
 }
 
 function num(n: number): number | null {
@@ -686,13 +709,32 @@ export function buildConfig(
     xCol.name !== "Row" &&
     (maxLabelLen > 16 || (labels.length > 10 && maxLabelLen > 4));
 
+  const singleSeriesPeak =
+    Boolean(opts.highlightPeak) &&
+    detection.yColumns.length === 1 &&
+    xCol.type !== "date" &&
+    xCol.name !== "Row";
+  // WCAG 1.4.11 compliant muted neutrals (>= 3.2:1 on their respective canvas backgrounds).
+  const mutedBarColor = isDarkTheme(theme) ? "#6b665e" : "#8c867a";
+
   const datasets: ChartDataset<"bar">[] = detection.yColumns.map((yc, i) => {
     const color = palette[i % palette.length];
+    const dataVals = rowIndices.map((r) => num(yc.nums[r]));
+    let barColors: string | string[] = color;
+    if (singleSeriesPeak) {
+      let maxVal = -Infinity;
+      for (const v of dataVals) {
+        if (v !== null && v > maxVal) maxVal = v;
+      }
+      if (Number.isFinite(maxVal)) {
+        barColors = dataVals.map((v) => (v === maxVal ? color : mutedBarColor));
+      }
+    }
     return {
       label: formatTitleWithUnit(yc.name, yc.unit),
-      data: rowIndices.map((r) => num(yc.nums[r])) as never,
-      backgroundColor: color,
-      borderColor: color,
+      data: dataVals as never,
+      backgroundColor: barColors,
+      borderColor: barColors,
       borderWidth: 0,
       borderRadius: px(2),
       borderSkipped: false,

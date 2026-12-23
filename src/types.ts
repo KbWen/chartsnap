@@ -58,7 +58,9 @@ export interface ExportPreset {
   height: number;
 }
 
-export type ThemeId = "editorial" | "corporate" | "nordic" | (string & {});
+export type ThemeId = "editorial" | "corporate" | "nordic" | "obsidian" | (string & {});
+
+export type AccentId = "default" | "pine" | "navy" | "amber" | "crimson" | "plum";
 
 export interface ChartTheme {
   id: string;

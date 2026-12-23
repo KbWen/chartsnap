@@ -1,10 +1,11 @@
 import { MAX_SERIES } from "./detect";
-import type { ChartTheme } from "./types";
+import type { AccentId, ChartTheme } from "./types";
 
 /**
  * Curated, de-AI business themes tailored for distinct commercial presentation scenarios.
- * Designed with restrained typography, authentic paper/slate textures, and mathematically
- * verified CVD safety (Machado 2009 ΔE00 >= 15.0) & WCAG 1.4.11 contrast (>= 3:1).
+ * Designed with restrained typography, authentic paper/slate/charcoal textures, and
+ * mathematically verified CVD safety (Machado 2009 ΔE00 >= 15.0 protan/deutan, >= 9.0 tritan)
+ * & WCAG 1.4.11 contrast (>= 3:1 across ±1 rounding neighborhood).
  */
 export const THEMES: Record<string, ChartTheme> = {
   editorial: {
@@ -37,9 +38,73 @@ export const THEMES: Record<string, ChartTheme> = {
     grid: "#e4e4e7",
     palette: ["#18181b", "#2563eb", "#d97706", "#7b0900", "#b76385", "#2f4161"],
   },
+  obsidian: {
+    id: "obsidian",
+    name: "Obsidian",
+    description: "Warm dark charcoal & jade lead (Dark slide decks & social feeds)",
+    bg: "#171614",
+    ink: "#f3efe6",
+    muted: "#a8a295",
+    grid: "#2b2925",
+    palette: ["#34ad8a", "#f2c15a", "#4b82e6", "#b83d4e", "#f0ece2", "#6e7b8f"],
+  },
 };
 
+export interface AccentOption {
+  id: AccentId;
+  label: string;
+  /** Verified >= 4.9:1 on light paper/white backgrounds. */
+  light: string;
+  /** Verified >= 4.8:1 on dark obsidian (#171614) background. */
+  dark: string;
+}
+
+export const ACCENTS: readonly AccentOption[] = [
+  { id: "default", label: "Theme default", light: "", dark: "" },
+  { id: "pine", label: "Pine", light: "#155e4c", dark: "#34ad8a" },
+  { id: "navy", label: "Blue", light: "#0f4c81", dark: "#5c94f0" },
+  { id: "amber", label: "Ochre", light: "#b45309", dark: "#f2c15a" },
+  { id: "crimson", label: "Crimson", light: "#991b1b", dark: "#e05c6c" },
+  { id: "plum", label: "Plum", light: "#6b21a8", dark: "#b884e6" },
+];
+
 export const DEFAULT_THEME_ID = "editorial";
+
+/** Determine whether a theme uses a dark background (relative luminance < 0.2). */
+export function isDarkTheme(theme: ChartTheme): boolean {
+  const m = /^#([0-9a-fA-F]{6})$/.exec(theme.bg.trim());
+  if (!m) return false;
+  const n = parseInt(m[1], 16);
+  const srgb = (c: number) => {
+    const v = c / 255;
+    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  };
+  const lum = 0.2126 * srgb((n >> 16) & 255) + 0.7152 * srgb((n >> 8) & 255) + 0.0722 * srgb(n & 255);
+  return lum < 0.2;
+}
+
+/**
+ * Apply a contrast-safe accent swatch override to a theme's lead color (palette[0]).
+ * Returns `theme` untouched when accentId is "default" or unrecognized (preserving
+ * byte-identical exports). Deduplicates if the chosen hex already appears in palette[1..].
+ */
+export function resolveThemeWithAccent(theme: ChartTheme, accentId?: AccentId): ChartTheme {
+  if (!accentId || accentId === "default") return theme;
+  const opt = ACCENTS.find((a) => a.id === accentId);
+  if (!opt) return theme;
+  const hex = isDarkTheme(theme) ? opt.dark : opt.light;
+  if (!hex || hex.toLowerCase() === theme.palette[0].toLowerCase()) return theme;
+
+  const rest = [...theme.palette];
+  const existingIdx = rest.findIndex((c) => c.toLowerCase() === hex.toLowerCase());
+  if (existingIdx > 0) {
+    // Swap the chosen accent into lead position so all 6 series stay distinct.
+    const next = [...theme.palette];
+    [next[0], next[existingIdx]] = [next[existingIdx], next[0]];
+    return { ...theme, palette: next };
+  }
+  return { ...theme, palette: [hex, ...theme.palette.slice(1)] };
+}
 
 const SAFE_COLOR_RE =
   /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$|^[a-zA-Z]+$|^rgba?\([0-9,.\s%]+\)$|^hsla?\([0-9,.\s%]+\)$/;

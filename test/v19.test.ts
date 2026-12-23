@@ -176,7 +176,7 @@ describe("v1.9: Browser Auto-Inversion Shield & Restrained Theme Selector", () =
   it("all theme buttons are native button elements with type='button'", () => {
     const doc = new DOMParser().parseFromString(indexHtml, "text/html");
     const buttons = doc.querySelectorAll<HTMLButtonElement>("#theme-toggle .theme-btn");
-    expect(buttons.length).toBe(3);
+    expect(buttons.length).toBeGreaterThanOrEqual(4);
     for (const btn of buttons) {
       expect(btn.tagName.toLowerCase()).toBe("button");
       expect(btn.getAttribute("type")).toBe("button");

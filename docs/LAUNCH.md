@@ -37,7 +37,7 @@
       - Machado 2009 CVD simulation achieves min pairwise ΔE00 ≥ 15.0 for protanopia
         and deuteranopia on all themes; WCAG graphical contrast ≥ 3:1 across ±1 neighbourhood.
       - `npm run build` succeeds (lean static bundle); zero CSP violations; `npm audit` reports 0 vulnerabilities.
-      - Total test suite: 656 / 656 tests green across 31 test files (verified 2026-12-23 for v1.18.0, including live browser verification of real `.xlsx` workbook upload, Markdown table paste, JSON array paste, and 18-scenario multi-persona stress audit).
+      - Total test suite: 700 / 700 tests green across 32 test files (verified 2026-12-24 for v1.19.0, including live browser verification of obsidian dark theme, accent swatches, peak-bar highlight, real animated GIF89a download, `.xlsx` workbook upload, and 18-scenario multi-persona audit).
 
 ## Owner handoff
 

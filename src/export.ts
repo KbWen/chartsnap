@@ -1,8 +1,11 @@
 import C2S from "canvas2svg";
 import { BasicPlatform, Chart, type ChartConfiguration } from "chart.js";
 import { buildConfig } from "./chart";
+import { exportGif, exportGifBytes, gifDimensions } from "./gif";
 import { getTheme } from "./themes";
 import type { BarSortMode, ChartTheme, Detection, ExportPreset, ParsedCsv } from "./types";
+
+export { exportGif, exportGifBytes, gifDimensions };
 
 export const PRESETS: ExportPreset[] = [
   { id: "twitter", label: "Twitter card · 1200×675", width: 1200, height: 675 },
@@ -21,7 +24,8 @@ function exportConfig(
   title: string,
   preset: ExportPreset,
   theme?: ChartTheme,
-  sortBars?: BarSortMode
+  sortBars?: BarSortMode,
+  highlightPeak?: boolean
 ): ChartConfiguration {
   const config = buildConfig(parsed, detection, {
     title,
@@ -30,6 +34,7 @@ function exportConfig(
     animate: false,
     theme,
     sortBars,
+    highlightPeak,
   });
   config.options = {
     ...config.options,
@@ -49,14 +54,15 @@ function renderToCanvas(
   title: string,
   preset: ExportPreset,
   theme?: ChartTheme,
-  sortBars?: BarSortMode
+  sortBars?: BarSortMode,
+  highlightPeak?: boolean
 ): { canvas: HTMLCanvasElement; chart: Chart } {
   const canvas = document.createElement("canvas");
   canvas.width = preset.width;
   canvas.height = preset.height;
   const chart = new Chart(
     canvas,
-    exportConfig(parsed, detection, title, preset, theme, sortBars)
+    exportConfig(parsed, detection, title, preset, theme, sortBars, highlightPeak)
   );
   return { canvas, chart };
 }
@@ -68,9 +74,18 @@ export async function exportPng(
   title: string,
   preset: ExportPreset,
   theme?: ChartTheme,
-  sortBars?: BarSortMode
+  sortBars?: BarSortMode,
+  highlightPeak?: boolean
 ): Promise<Blob> {
-  const { canvas, chart } = renderToCanvas(parsed, detection, title, preset, theme, sortBars);
+  const { canvas, chart } = renderToCanvas(
+    parsed,
+    detection,
+    title,
+    preset,
+    theme,
+    sortBars,
+    highlightPeak
+  );
   try {
     const blob = await new Promise<Blob | null>((resolve) =>
       canvas.toBlob(resolve, "image/png")
@@ -95,12 +110,13 @@ export async function copyPngToClipboard(
   title: string,
   preset: ExportPreset,
   theme?: ChartTheme,
-  sortBars?: BarSortMode
+  sortBars?: BarSortMode,
+  highlightPeak?: boolean
 ): Promise<void> {
   if (typeof ClipboardItem === "undefined" || !navigator.clipboard?.write) {
     throw new Error("Clipboard image copy is not supported in this browser — use Download PNG instead.");
   }
-  const blobPromise = exportPng(parsed, detection, title, preset, theme, sortBars);
+  const blobPromise = exportPng(parsed, detection, title, preset, theme, sortBars, highlightPeak);
   let item: ClipboardItem;
   try {
     item = new ClipboardItem({ "image/png": blobPromise });
@@ -163,7 +179,8 @@ export function renderSvgString(
   title: string,
   preset: ExportPreset,
   theme?: ChartTheme,
-  sortBars?: BarSortMode
+  sortBars?: BarSortMode,
+  highlightPeak?: boolean
 ): string {
   const activeTheme = theme ?? getTheme();
   const ctx = new C2S(preset.width, preset.height);
@@ -177,7 +194,15 @@ export function renderSvgString(
   };
   (ctx as { canvas?: unknown }).canvas = fakeCanvas;
 
-  const config = exportConfig(parsed, detection, title, preset, activeTheme, sortBars);
+  const config = exportConfig(
+    parsed,
+    detection,
+    title,
+    preset,
+    activeTheme,
+    sortBars,
+    highlightPeak
+  );
   // canvas2svg can't honour destination-over compositing, so drop the raster
   // background plugin and paint the background straight into the SVG below.
   config.plugins = [];
@@ -225,9 +250,10 @@ export function exportSvg(
   title: string,
   preset: ExportPreset,
   theme?: ChartTheme,
-  sortBars?: BarSortMode
+  sortBars?: BarSortMode,
+  highlightPeak?: boolean
 ): Blob {
-  const svg = renderSvgString(parsed, detection, title, preset, theme, sortBars);
+  const svg = renderSvgString(parsed, detection, title, preset, theme, sortBars, highlightPeak);
   return new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
 }
 
