@@ -289,10 +289,11 @@ describe("v1.19 — obsidian dark theme, accent swatches, peak highlight & anima
         expect(info.width, name).toBe(expectedDims.width);
         expect(info.height, name).toBe(expectedDims.height);
         expect(info.hasNetscapeLoop, name).toBe(true);
-        expect(info.frames.length, name).toBe(22);
-        // Final frame holds 1.8s (180 cs); animation frames run at 5 cs
-        expect(info.frames[0].delayCs, name).toBe(5);
-        expect(info.frames[info.frames.length - 1].delayCs, name).toBe(180);
+        expect(info.frames.length, name).toBe(53);
+        // Frame 0 holds 140ms beat on empty axes, animation runs at 50fps (2cs), final frame holds 2.0s (200cs)
+        expect(info.frames[0].delayCs, name).toBe(14);
+        expect(info.frames[1].delayCs, name).toBe(2);
+        expect(info.frames[info.frames.length - 1].delayCs, name).toBe(200);
 
         // Theme background pinned at Global Color Table slot 0
         const [br, bg, bb] = hexToRgb(theme.bg);

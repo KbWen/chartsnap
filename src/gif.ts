@@ -16,9 +16,10 @@ import type { BarSortMode, ChartTheme, Detection, ExportPreset, ParsedCsv } from
  */
 
 const MAX_GIF_DIM = 960;
-const ANIM_FRAMES = 22;
-const FRAME_DELAY_CS = 5; // 50ms = 20 fps
-const HOLD_DELAY_CS = 180; // 1.8s hold on the final settled chart
+const ANIM_FRAMES = 52;
+const START_DELAY_CS = 14; // 140ms calm beat on empty axes before motion starts
+const FRAME_DELAY_CS = 2; // 20ms = 50 fps (silky smooth across all modern browsers & viewers)
+const HOLD_DELAY_CS = 200; // 2.0s hold on the final settled chart
 
 function hexToRgb(hex: string): [number, number, number] | null {
   const m = /^#([0-9a-fA-F]{6})$/.exec(hex.trim());
@@ -373,6 +374,8 @@ export function gifDimensions(preset: ExportPreset): { width: number; height: nu
   };
 }
 
+const easeInOutCubic = (t: number): number =>
+  t < 0.5 ? 4 * t * t * t : 1 - ((-2 * t + 2) ** 3) / 2;
 const easeOutCubic = (t: number): number => 1 - (1 - t) ** 3;
 const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
 
@@ -428,6 +431,8 @@ export function exportGifBytes(
     activeTheme.muted,
     activeTheme.grid,
     ...activeTheme.palette,
+    "#8c867a",
+    "#6b665e",
   ];
 
   const finalCanvas = document.createElement("canvas");
@@ -499,19 +504,22 @@ export function exportGifBytes(
       baseCanvas.height = height;
       try {
         animChart = new Chart(baseCanvas, baseCfg);
+        const baseRgba = baseCanvas.getContext("2d")!.getImageData(0, 0, width, height).data;
+        frames.push({ pixels: quantizeFrame(baseRgba, palette, lookup), delayCs: START_DELAY_CS });
+
         const pad = 12;
+        const clipLeft = Math.max(0, area.left - pad);
+        const clipTop = Math.max(0, area.top - pad);
+        const clipFullW = area.right - area.left + pad * 2;
+        const clipH = area.bottom - area.top + pad * 2;
+
         for (let f = 1; f < ANIM_FRAMES; f++) {
-          const p = easeOutCubic(f / ANIM_FRAMES);
+          const p = easeInOutCubic(f / ANIM_FRAMES);
           workCtx.clearRect(0, 0, width, height);
           workCtx.drawImage(baseCanvas, 0, 0);
           workCtx.save();
           workCtx.beginPath();
-          workCtx.rect(
-            Math.max(0, area.left - pad),
-            Math.max(0, area.top - pad),
-            (area.right - area.left + pad * 2) * p,
-            area.bottom - area.top + pad * 2
-          );
+          workCtx.rect(clipLeft, clipTop, clipFullW * p, clipH);
           workCtx.clip();
           workCtx.drawImage(finalCanvas, 0, 0);
           workCtx.restore();
@@ -550,7 +558,7 @@ export function exportGifBytes(
       const barCount = Math.max(1, origSeries[0]?.length ?? 1);
       animChart = new Chart(workCanvas, animCfg);
 
-      for (let f = 1; f < ANIM_FRAMES; f++) {
+      for (let f = 0; f < ANIM_FRAMES; f++) {
         const t = f / ANIM_FRAMES;
         for (let s = 0; s < origSeries.length; s++) {
           const orig = origSeries[s];
@@ -559,16 +567,21 @@ export function exportGifBytes(
             const v = orig[i];
             if (v === null) {
               dsData[i] = null;
+            } else if (f === 0) {
+              dsData[i] = 0;
             } else {
-              const delay = barCount > 1 ? (i / (barCount - 1)) * 0.35 : 0;
+              const delay = barCount > 1 ? (i / (barCount - 1)) * 0.24 : 0;
               const local = clamp01((t - delay) / (1 - delay));
-              dsData[i] = v * easeOutCubic(local);
+              dsData[i] = v * easeInOutCubic(local);
             }
           }
         }
         animChart.update("none");
         const rgba = workCtx.getImageData(0, 0, width, height).data;
-        frames.push({ pixels: quantizeFrame(rgba, palette, lookup), delayCs: FRAME_DELAY_CS });
+        frames.push({
+          pixels: quantizeFrame(rgba, palette, lookup),
+          delayCs: f === 0 ? START_DELAY_CS : FRAME_DELAY_CS,
+        });
       }
     } else {
       // Scatter: left-to-right progressive point reveal with locked X & Y scales.
@@ -600,18 +613,37 @@ export function exportGifBytes(
       animChart = new Chart(workCanvas, animCfg);
       const ptCount = Math.max(1, origPoints.length);
 
-      for (let f = 1; f < ANIM_FRAMES; f++) {
+      const ySpan =
+        yScale && typeof yScale.max === "number" && typeof yScale.min === "number"
+          ? yScale.max - yScale.min
+          : 0;
+      const yLift = ySpan * 0.045;
+
+      for (let f = 0; f < ANIM_FRAMES; f++) {
         const t = f / ANIM_FRAMES;
-        const radii = origPoints.map((_, i) => {
-          const delay = ptCount > 1 ? (i / (ptCount - 1)) * 0.55 : 0;
-          const local = clamp01((t - delay) / (1 - delay));
-          return baseRadius * easeOutCubic(local);
-        });
-        animChart.data.datasets[0].data = origPoints;
+        const radii: number[] = [];
+        const pts: { x: number; y: number }[] = [];
+        for (let i = 0; i < origPoints.length; i++) {
+          const orig = origPoints[i];
+          if (f === 0) {
+            radii.push(0);
+            pts.push({ x: orig.x, y: orig.y - yLift });
+          } else {
+            const delay = ptCount > 1 ? (i / (ptCount - 1)) * 0.42 : 0;
+            const local = clamp01((t - delay) / (1 - delay));
+            const eased = easeOutCubic(local);
+            radii.push(baseRadius * eased);
+            pts.push({ x: orig.x, y: orig.y - yLift * (1 - eased) });
+          }
+        }
+        animChart.data.datasets[0].data = pts;
         (animChart.data.datasets[0] as { pointRadius?: number[] }).pointRadius = radii;
         animChart.update("none");
         const rgba = workCtx.getImageData(0, 0, width, height).data;
-        frames.push({ pixels: quantizeFrame(rgba, palette, lookup), delayCs: FRAME_DELAY_CS });
+        frames.push({
+          pixels: quantizeFrame(rgba, palette, lookup),
+          delayCs: f === 0 ? START_DELAY_CS : FRAME_DELAY_CS,
+        });
       }
     }
 

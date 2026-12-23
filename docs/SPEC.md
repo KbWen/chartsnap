@@ -855,11 +855,11 @@ Expands ChartSnap's visual expression and social shareability while preserving z
       - Synchronized across preview, PNG, SVG, and animated GIF exports.
 - [x] **Zero-dependency animated GIF89a export (`src/gif.ts`, `src/export.ts`, `src/main.ts`, `index.html`):**
       - Pure TypeScript GIF89a + LZW encoder with palette-seeded 5-bit color quantization (pinning exact theme colors in the Global Color Table so backgrounds and series never drift), NETSCAPE2.0 infinite loop block, dirty-rectangle frame delta cropping, and bounded memory release (`canvas.width = canvas.height = 0` in `finally`).
-      - Editorial ease-out animations with locked axes/scales (scales never jump mid-animation):
-        - **Line charts**: smooth horizontal reveal sweep over steady axes.
-        - **Bar charts** (vertical & horizontal): staggered wave rise from zero.
-        - **Scatter plots**: left-to-right progressive point reveal.
-        - Final settled frame holds `1.8s` via Graphic Control Extension delay before looping.
+      - Editorial ease-out / S-curve 50 fps animations (`53` frames: `140ms` start beat + `51` frames at `20ms` / `50 fps` + `2.0s` hold) with locked axes/scales (scales never jump mid-animation):
+        - **Line charts**: smooth `easeInOutCubic` horizontal reveal sweep over steady axes.
+        - **Bar charts** (vertical & horizontal): smooth `easeInOutCubic` staggered wave rise from zero.
+        - **Scatter plots**: left-to-right progressive point reveal with gentle vertical lift-in.
+        - Final settled frame holds `2.0s` via Graphic Control Extension delay before looping.
       - Exported dimensions cap long edge at `960px` preserving exact preset aspect ratio and passing `basis: preset.width` so typography ratios match PNG/SVG.
       - Exposed via `#dl-gif` (`Download GIF`) in `.export-bar` with mobile `shareFile` fallback and slugified `${slug}-${preset.id}.gif` filename.
       - Byte-deterministic: exporting the same CSV twice produces byte-identical GIF bytes.
